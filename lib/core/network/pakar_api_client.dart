@@ -178,7 +178,7 @@ class PakarApiClient {
       'phone': phone,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.0.0',
+      'app_version': '1.0.1',
       'fcm_token': fcmToken,
     });
     return (
@@ -197,7 +197,7 @@ class PakarApiClient {
       'password': password,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.0.0',
+      'app_version': '1.0.1',
       'fcm_token': fcmToken,
     });
     return (
@@ -227,7 +227,7 @@ class PakarApiClient {
   Future<void> syncFcmToken(String fcmToken) async {
     await _request('POST', '/devices/fcm-token', data: {
       'fcm_token': fcmToken,
-      'app_version': '1.0.0',
+      'app_version': '1.0.1',
     });
   }
 
