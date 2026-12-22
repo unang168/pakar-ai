@@ -1,0 +1,50 @@
+name: pakar_ai
+description: "PAKAR — Portal Asisten Kerja & Analisis Realtime (Group Chat Dept + Private AI Governance + Rich Content)"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  cupertino_icons: ^1.0.8
+
+  # State Management
+  flutter_riverpod: ^3.5.0
+
+  # Networking & Persistence
+  dio: ^5.11.1
+  flutter_secure_storage: ^11.2.0
+  shared_preferences: ^2.5.3
+  crypto: ^3.0.6
+
+  # Rich Content, Markdown, Excel & PDF Preview
+  markdown: ^7.3.0
+  excel: ^4.0.6
+  csv: ^6.0.0
+  printing: ^5.14.2
+
+  # Media, Files, Sharing & Formatting
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  intl: ^0.20.3
+  file_picker: ^13.4.1
+  image_picker: ^1.2.4
+  share_plus: ^13.3.1
+  url_launcher: ^6.3.1
+
+  # Push Notifications (Lapis 1: Local + Lapis 2: Firebase FCM Spark Rp 0)
+  flutter_local_notifications: ^23.0.4
+  firebase_core: ^3.13.0
+  firebase_messaging: ^15.2.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,331 @@
+import 'dart:convert';
+
+sealed class RichSegment {
+  const RichSegment();
+}
+
+class MarkdownTextSegment extends RichSegment {
+  const MarkdownTextSegment(this.text);
+  final String text;
+}
+
+class CodeBlockSegment extends RichSegment {
+  const CodeBlockSegment({required this.language, required this.code});
+  final String language;
+  final String code;
+}
+
+class TableSegment extends RichSegment {
+  const TableSegment({required this.headers, required this.rows});
+  final List<String> headers;
+  final List<List<String>> rows;
+}
+
+class KvItem {
+  const KvItem({
+    required this.label,
+    required this.value,
+    this.badge,
+    this.highlight = false,
+  });
+
+  final String label;
+  final String value;
+  final String? badge; // good | warn | bad | info
+  final bool highlight;
+}
+
+class UiKvSegment extends RichSegment {
+  const UiKvSegment({this.title = '', required this.items});
+  final String title;
+  final List<KvItem> items;
+}
+
+class UiColumnData {
+  const UiColumnData({required this.title, required this.items});
+  final String title;
+  final List<KvItem> items;
+}
+
+class UiColumnsSegment extends RichSegment {
+  const UiColumnsSegment({
+    this.title = '',
+    required this.left,
+    required this.right,
+  });
+  final String title;
+  final UiColumnData left;
+  final UiColumnData right;
+}
+
+class KpiItem {
+  const KpiItem({
+    required this.title,
+    required this.value,
+    this.delta,
+    this.status = 'neutral',
+    this.subtitle,
+  });
+
+  final String title;
+  final String value;
+  final String? delta;
+  final String status; // good | warn | bad | neutral
+  final String? subtitle;
+}
+
+class UiKpiSegment extends RichSegment {
+  const UiKpiSegment({this.title = '', required this.items});
+  final String title;
+  final List<KpiItem> items;
+}
+
+class UiAlertSegment extends RichSegment {
+  const UiAlertSegment({
+    this.level = 'info',
+    this.title = '',
+    required this.message,
+  });
+  final String level; // info | success | warning | error
+  final String title;
+  final String message;
+}
+
+class RichContentParser {
+  static final RegExp _fencedRegex = RegExp(
+    r'```([A-Za-z0-9_\-]*)\s*\n([\s\S]*?)```',
+    multiLine: true,
+  );
+
+  static final RegExp _tableDividerRegex = RegExp(
+    r'^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$',
+  );
+
+  static List<RichSegment> parse(String markdown) {
+    if (markdown.trim().isEmpty) return const [];
+    final segments = <RichSegment>[];
+    var cursor = 0;
+
+    for (final match in _fencedRegex.allMatches(markdown)) {
+      if (match.start > cursor) {
+        _extractTextAndTables(markdown.substring(cursor, match.start), segments);
+      }
+      final lang = (match.group(1) ?? '').trim().toLowerCase();
+      final body = (match.group(2) ?? '').trim();
+
+      if (lang == 'ui-kv') {
+        segments.add(_parseKv(body));
+      } else if (lang == 'ui-columns') {
+        segments.add(_parseColumns(body));
+      } else if (lang == 'ui-kpi') {
+        segments.add(_parseKpi(body));
+      } else if (lang == 'ui-alert') {
+        segments.add(_parseAlert(body));
+      } else if (lang != 'pakar-file') {
+        segments.add(CodeBlockSegment(language: lang, code: body));
+      }
+      cursor = match.end;
+    }
+
+    if (cursor < markdown.length) {
+      _extractTextAndTables(markdown.substring(cursor), segments);
+    }
+
+    return segments;
+  }
+
+  static void _extractTextAndTables(String chunk, List<RichSegment> out) {
+    final lines = chunk.split('\n');
+    final textBuffer = <String>[];
+    var i = 0;
+
+    void flushText() {
+      final joined = textBuffer.join('\n').trim();
+      if (joined.isNotEmpty) {
+        out.add(MarkdownTextSegment(joined));
+      }
+      textBuffer.clear();
+    }
+
+    while (i < lines.length) {
+      if (i + 1 < lines.length &&
+          lines[i].contains('|') &&
+          _tableDividerRegex.hasMatch(lines[i + 1])) {
+        flushText();
+        final headers = _splitTableRow(lines[i]);
+        i += 2;
+        final rows = <List<String>>[];
+        while (i < lines.length &&
+            lines[i].trim().isNotEmpty &&
+            lines[i].contains('|')) {
+          final cells = _splitTableRow(lines[i]);
+          while (cells.length < headers.length) {
+            cells.add('');
+          }
+          rows.add(cells.take(headers.length).toList());
+          i++;
+        }
+        if (headers.isNotEmpty) {
+          out.add(TableSegment(headers: headers, rows: rows));
+        }
+      } else {
+        textBuffer.add(lines[i]);
+        i++;
+      }
+    }
+    flushText();
+  }
+
+  static List<String> _splitTableRow(String line) {
+    var trimmed = line.trim();
+    if (trimmed.startsWith('|')) trimmed = trimmed.substring(1);
+    if (trimmed.endsWith('|')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed.split('|').map((c) => c.trim()).toList();
+  }
+
+  static List<KvItem> _parseKvItems(dynamic rawList) {
+    if (rawList is! List) return const [];
+    final items = <KvItem>[];
+    for (final entry in rawList) {
+      if (entry is Map) {
+        items.add(
+          KvItem(
+            label: (entry['label'] ?? entry['key'] ?? '').toString(),
+            value: (entry['value'] ?? '').toString(),
+            badge: entry['badge']?.toString(),
+            highlight: entry['highlight'] == true,
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  static UiKvSegment _parseKv(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['items'] is List) {
+          return UiKvSegment(
+            title: (decoded['title'] ?? '').toString(),
+            items: _parseKvItems(decoded['items']),
+          );
+        }
+        return UiKvSegment(
+          items: decoded.entries
+              .map((e) => KvItem(label: e.key, value: e.value.toString()))
+              .toList(),
+        );
+      }
+      if (decoded is List) {
+        return UiKvSegment(items: _parseKvItems(decoded));
+      }
+    } catch (_) {}
+
+    // Fallback: Key: Value lines
+    final fallback = <KvItem>[];
+    for (final line in body.split('\n')) {
+      final t = line.trim();
+      if (t.isEmpty) continue;
+      final idx = t.indexOf(':');
+      if (idx > 0) {
+        fallback.add(
+          KvItem(
+            label: t.substring(0, idx).trim(),
+            value: t.substring(idx + 1).trim(),
+          ),
+        );
+      } else {
+        fallback.add(KvItem(label: '', value: t));
+      }
+    }
+    return UiKvSegment(items: fallback);
+  }
+
+  static UiColumnsSegment _parseColumns(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final leftRaw = decoded['left'];
+        final rightRaw = decoded['right'];
+        if (leftRaw is Map && rightRaw is Map) {
+          return UiColumnsSegment(
+            title: (decoded['title'] ?? '').toString(),
+            left: UiColumnData(
+              title: (leftRaw['title'] ?? 'Kiri').toString(),
+              items: _parseKvItems(leftRaw['items']),
+            ),
+            right: UiColumnData(
+              title: (rightRaw['title'] ?? 'Kanan').toString(),
+              items: _parseKvItems(rightRaw['items']),
+            ),
+          );
+        }
+        if (decoded['columns'] is List && (decoded['columns'] as List).length >= 2) {
+          final cols = decoded['columns'] as List;
+          final c0 = cols[0] as Map;
+          final c1 = cols[1] as Map;
+          return UiColumnsSegment(
+            title: (decoded['title'] ?? '').toString(),
+            left: UiColumnData(
+              title: (c0['title'] ?? 'Kolom 1').toString(),
+              items: _parseKvItems(c0['items']),
+            ),
+            right: UiColumnData(
+              title: (c1['title'] ?? 'Kolom 2').toString(),
+              items: _parseKvItems(c1['items']),
+            ),
+          );
+        }
+      }
+    } catch (_) {}
+    return UiColumnsSegment(
+      left: UiColumnData(title: 'Info', items: [KvItem(label: '', value: body)]),
+      right: const UiColumnData(title: '', items: []),
+    );
+  }
+
+  static UiKpiSegment _parseKpi(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      var title = '';
+      List<dynamic> rawItems = const [];
+      if (decoded is List) {
+        rawItems = decoded;
+      } else if (decoded is Map<String, dynamic>) {
+        title = (decoded['title'] ?? '').toString();
+        rawItems = decoded['items'] is List ? decoded['items'] as List : [decoded];
+      }
+      final items = rawItems.whereType<Map>().map((m) {
+        return KpiItem(
+          title: (m['title'] ?? m['label'] ?? '').toString(),
+          value: (m['value'] ?? '-').toString(),
+          delta: m['delta']?.toString(),
+          status: (m['status'] ?? 'neutral').toString().toLowerCase(),
+          subtitle: m['subtitle']?.toString(),
+        );
+      }).toList();
+      return UiKpiSegment(title: title, items: items);
+    } catch (_) {
+      return UiKpiSegment(items: [KpiItem(title: 'KPI', value: body)]);
+    }
+  }
+
+  static UiAlertSegment _parseAlert(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        return UiAlertSegment(
+          level: (decoded['level'] ?? decoded['type'] ?? 'info')
+              .toString()
+              .toLowerCase(),
+          title: (decoded['title'] ?? '').toString(),
+          message: (decoded['message'] ?? decoded['text'] ?? '').toString(),
+        );
+      }
+    } catch (_) {}
+    return UiAlertSegment(message: body);
+  }
+}

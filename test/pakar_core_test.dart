@@ -1,0 +1,179 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:pakar_ai/core/models/pakar_models.dart';
+import 'package:pakar_ai/core/storage/app_settings_store.dart';
+import 'package:pakar_ai/features/rich_content/rich_content_parser.dart';
+import 'package:pakar_ai/features/rich_content/rich_message_view.dart';
+import 'package:pakar_ai/features/rich_content/table_exporter.dart';
+import 'package:pakar_ai/features/settings/technical_settings_screen.dart';
+
+void main() {
+  group('RichContentParser', () {
+    test('parses markdown, GFM table, ui-kv, ui-columns, ui-kpi, ui-alert', () {
+      const sample = '''
+## Ringkasan Finance Q4
+Berikut performa bulan ini:
+
+| Departemen | Target | Realisasi |
+| :--- | :---: | ---: |
+| Finance | 100 | 112 |
+| Ops | 200 | 195 |
+
+```ui-kv
+{"title": "Detail Dokumen", "items": [{"label": "Status", "value": "Disetujui", "badge": "good"}, {"label": "PIC", "value": "Budi"}]}
+```
+
+```ui-columns
+{"title": "Target vs Aktual", "left": {"title": "Target", "items": [{"label": "Omzet", "value": "Rp 1M"}]}, "right": {"title": "Aktual", "items": [{"label": "Omzet", "value": "Rp 1,2M"}]}}
+```
+
+```ui-kpi
+[{"title": "Total Invoice", "value": "148", "delta": "+14%", "status": "good"}]
+```
+
+```ui-alert
+{"level": "warning", "title": "Perhatian", "message": "Ada 3 invoice jatuh tempo besok."}
+```
+
+```pakar-file
+{"path": "rekap.xlsx", "filename": "Rekap_Q4.xlsx"}
+```
+''';
+
+      final segments = RichContentParser.parse(sample);
+      expect(segments.whereType<MarkdownTextSegment>().length, 1);
+      final tables = segments.whereType<TableSegment>().toList();
+      expect(tables.length, 1);
+      expect(tables.first.headers, ['Departemen', 'Target', 'Realisasi']);
+      expect(tables.first.rows.length, 2);
+      expect(tables.first.rows.first, ['Finance', '100', '112']);
+
+      final kvs = segments.whereType<UiKvSegment>().toList();
+      expect(kvs.length, 1);
+      expect(kvs.first.title, 'Detail Dokumen');
+      expect(kvs.first.items.length, 2);
+
+      final cols = segments.whereType<UiColumnsSegment>().toList();
+      expect(cols.length, 1);
+      expect(cols.first.left.title, 'Target');
+      expect(cols.first.right.title, 'Aktual');
+
+      final kpis = segments.whereType<UiKpiSegment>().toList();
+      expect(kpis.length, 1);
+      expect(kpis.first.items.first.value, '148');
+
+      final alerts = segments.whereType<UiAlertSegment>().toList();
+      expect(alerts.length, 1);
+      expect(alerts.first.level, 'warning');
+    });
+  });
+
+  group('TableExporter', () {
+    test('generates valid xlsx zip header and CSV output', () {
+      const headers = ['Nama', 'Nilai'];
+      const rows = [
+        ['Budi, SE', '100'],
+        ['Sinta', '200'],
+      ];
+
+      final xlsx = TableExporter.buildExcelBytes(headers: headers, rows: rows);
+      expect(xlsx.length, greaterThan(100));
+      // XLSX is a ZIP container starting with 'PK'
+      expect(xlsx[0], 0x50);
+      expect(xlsx[1], 0x4B);
+
+      final csv = TableExporter.buildCsvString(headers: headers, rows: rows);
+      expect(csv, 'Nama,Nilai\n"Budi, SE",100\nSinta,200');
+    });
+  });
+
+  group('AppSettingsStore & Models', () {
+    test('parses valid QR provisioning JSON and rejects invalid payload', () {
+      final valid = AppSettingsStore.parseProvisioningPayload(
+        '{"app":"pakar","version":1,"base_url":"https://pakar.kantor.id","timeout_seconds":60}',
+      );
+      expect(valid, isNotNull);
+      expect(valid!['base_url'], 'https://pakar.kantor.id');
+
+      final invalid = AppSettingsStore.parseProvisioningPayload('{"app":"other"}');
+      expect(invalid, isNull);
+    });
+
+    test('PakarUser role permissions match governance matrix', () {
+      final itUser = PakarUser.fromJson({
+        'id': 1,
+        'name': 'Dika IT',
+        'login_identifier': 'dika@kantor.id',
+        'role': 'it',
+        'state': 'approved',
+        'can_approve_registration': true,
+        'can_approve_private': true,
+        'can_auto_approve_private': true,
+      });
+      expect(itUser.isIt, isTrue);
+      expect(itUser.canApproveRegistration, isTrue);
+      expect(itUser.canApprovePrivate, isTrue);
+
+      final bodUser = PakarUser.fromJson({
+        'id': 2,
+        'name': 'Hendra BOD',
+        'login_identifier': 'hendra@kantor.id',
+        'role': 'bod',
+        'state': 'approved',
+        'can_approve_registration': false,
+        'can_approve_private': true,
+        'can_auto_approve_private': true,
+      });
+      expect(bodUser.isBod, isTrue);
+      expect(bodUser.canApproveRegistration, isFalse);
+      expect(bodUser.canApprovePrivate, isTrue);
+    });
+  });
+
+  group('Widgets', () {
+    testWidgets('RichMessageView renders table, ui-kv, ui-columns, ui-kpi', (
+      tester,
+    ) async {
+      const md = '''
+| Item | Qty |
+| --- | --- |
+| Laptop | 5 |
+
+```ui-kv
+{"title": "Ringkasan Aset", "items": [{"label": "Lokasi", "value": "Jakarta"}]}
+```
+
+```ui-kpi
+[{"title": "Total", "value": "5", "delta": "+2", "status": "good"}]
+```
+''';
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RichMessageView(markdown: md),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Tabel (1 baris × 2 kolom)'), findsOneWidget);
+      expect(find.text('Ringkasan Aset'), findsOneWidget);
+      expect(find.text('Jakarta'), findsOneWidget);
+      expect(find.text('Laptop'), findsOneWidget);
+    });
+
+    testWidgets('TechnicalSettingsScreen starts locked behind IT passcode gate', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(home: TechnicalSettingsScreen()),
+        ),
+      );
+      expect(find.text('Area Khusus Tim IT'), findsOneWidget);
+      expect(find.text('Buka Settingan Teknis'), findsOneWidget);
+    });
+  });
+}
