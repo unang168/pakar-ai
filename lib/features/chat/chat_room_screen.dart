@@ -498,19 +498,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [PakarColors.accent, PakarColors.violet],
-                ),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Icon(
-                Icons.auto_awesome_rounded,
-                color: Colors.white,
-                size: 28,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.asset(
+                'assets/images/pakar_icon.png',
+                width: 60,
+                height: 60,
+                fit: BoxFit.cover,
               ),
             ),
             const SizedBox(height: 18),
@@ -808,19 +802,13 @@ class _MessageBubble extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [PakarColors.accent, PakarColors.violet],
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 14,
-                    color: Colors.white,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset(
+                    'assets/images/pakar_icon.png',
+                    width: 24,
+                    height: 24,
+                    fit: BoxFit.cover,
                   ),
                 ),
                 const SizedBox(width: 8),
