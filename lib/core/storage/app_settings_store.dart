@@ -12,7 +12,7 @@ class PakarSettings {
     this.notificationsEnabled = true,
     this.serverBaseUrl = 'https://pm.stramm.co.id',
     this.odooDatabase = '',
-    this.timeoutSeconds = 90,
+    this.timeoutSeconds = 300,
     this.pollIntervalSeconds = 4,
     this.debugMode = false,
   });
@@ -91,7 +91,7 @@ class AppSettingsStore {
           .trim()
           .replaceAll(RegExp(r'/+$'), ''),
       odooDatabase: (prefs.getString(_kOdooDb) ?? '').trim(),
-      timeoutSeconds: (prefs.getInt(_kTimeout) ?? 90).clamp(15, 300),
+      timeoutSeconds: (prefs.getInt(_kTimeout) ?? 300).clamp(15, 600),
       pollIntervalSeconds: (prefs.getInt(_kPoll) ?? 4).clamp(2, 30),
       debugMode: prefs.getBool(_kDebug) ?? false,
     );

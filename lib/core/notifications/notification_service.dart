@@ -3,16 +3,24 @@ import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Top-level background handler required by firebase_messaging when FCM Lapis 2 is active.
+/// Top-level background handler required by firebase_messaging.
+/// Renders WhatsApp-style grouped Android notifications even when app is killed/backgrounded.
 @pragma('vm:entry-point')
 Future<void> pakarFirebaseBackgroundHandler(RemoteMessage message) async {
+  WidgetsFlutterBinding.ensureInitialized();
   try {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp();
     }
   } catch (_) {}
+
+  final service = PakarNotificationService();
+  await service.initializeLocalOnly();
+  await service.handleIncomingRemoteMessage(message);
 }
 
 class PakarNotificationService {
@@ -26,22 +34,32 @@ class PakarNotificationService {
   static const String channelDesc =
       'Notifikasi pesan Grup Departemen, balasan Agent Hermes, dan Approval IT/BOD.';
 
+  static const String chatGroupKey = 'id.pakar.ai.CHAT_GROUP';
+  static const int summaryNotificationId = 1;
+  static const String _inboxPrefsKey = 'pakar_notif_grouped_inbox_v1';
+
+  bool _localInitialized = false;
   bool _initialized = false;
   bool _fcmActive = false;
   String? _fcmToken;
+  int? _activeRoomId;
   void Function(Map<String, dynamic> data)? onNotificationTap;
 
   bool get isFcmActive => _fcmActive;
   String? get fcmToken => _fcmToken;
 
-  Future<void> initialize({
+  void setActiveRoom(int? roomId) {
+    _activeRoomId = roomId;
+    if (roomId != null) {
+      clearRoomNotifications(roomId);
+    }
+  }
+
+  Future<void> initializeLocalOnly({
     void Function(Map<String, dynamic> data)? onTap,
-    void Function(String newToken)? onFcmTokenRefresh,
   }) async {
     if (onTap != null) onNotificationTap = onTap;
-    if (_initialized) return;
-
-    // Lapis 1: Local Notifications (works 100% locally without Firebase)
+    if (_localInitialized) return;
     try {
       const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
       const initSettings = InitializationSettings(android: androidInit);
@@ -72,11 +90,20 @@ class PakarNotificationService {
           enableVibration: true,
         ),
       );
+      _localInitialized = true;
     } on MissingPluginException {
       // Safe inside unit/widget tests
     } catch (_) {}
+  }
 
-    // Lapis 2: Firebase FCM (Spark Plan Rp 0) — graceful fallback if google-services.json not yet added
+  Future<void> initialize({
+    void Function(Map<String, dynamic> data)? onTap,
+    void Function(String newToken)? onFcmTokenRefresh,
+  }) async {
+    await initializeLocalOnly(onTap: onTap);
+    if (_initialized) return;
+
+    // Lapis 2: Firebase FCM (Spark Plan Rp 0)
     try {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp();
@@ -93,14 +120,7 @@ class PakarNotificationService {
       });
 
       FirebaseMessaging.onMessage.listen((remote) {
-        final notif = remote.notification;
-        if (notif != null) {
-          showLocalNotification(
-            title: notif.title ?? 'PAKAR',
-            body: notif.body ?? '',
-            data: remote.data,
-          );
-        }
+        handleIncomingRemoteMessage(remote);
       });
 
       FirebaseMessaging.onMessageOpenedApp.listen((remote) {
@@ -112,11 +132,221 @@ class PakarNotificationService {
         onNotificationTap?.call(initialMsg.data);
       }
     } catch (_) {
-      // Gracefully fall back to Lapis 1 when Firebase isn't configured yet
       _fcmActive = false;
     }
 
     _initialized = true;
+  }
+
+  Future<void> handleIncomingRemoteMessage(RemoteMessage remote) async {
+    final data = Map<String, dynamic>.from(remote.data);
+    final type = (data['type'] ?? '').toString();
+    final title = (data['title'] ?? remote.notification?.title ?? 'PAKAR').toString();
+    final body = (data['body'] ?? remote.notification?.body ?? '').toString();
+    final roomId = int.tryParse((data['room_id'] ?? '').toString());
+
+    // Suppress notification if user is already viewing this exact room in foreground
+    if (roomId != null && _activeRoomId == roomId) {
+      return;
+    }
+
+    if ((type == 'chat_message' || type == 'hermes_cron') && roomId != null) {
+      final roomName = (data['room_name'] ?? title).toString();
+      final roomType = (data['room_type'] ?? 'department_group').toString();
+      final senderName = (data['sender_name'] ?? 'PAKAR').toString();
+      final msgId = (data['message_id'] ?? '').toString();
+      final tsMs = int.tryParse((data['timestamp_ms'] ?? '').toString()) ??
+          DateTime.now().millisecondsSinceEpoch;
+      await showGroupedChatNotification(
+        roomId: roomId,
+        roomName: roomName,
+        roomType: roomType,
+        senderName: senderName,
+        body: body,
+        messageId: msgId,
+        timestampMs: tsMs,
+        payloadData: data,
+      );
+      return;
+    }
+
+    if (title.isNotEmpty || body.isNotEmpty) {
+      await showLocalNotification(title: title, body: body, data: data);
+    }
+  }
+
+  /// Renders WhatsApp-style grouped notifications:
+  /// - Messages from the same room stack cleanly inside one expandable MessagingStyle notification
+  /// - Multiple rooms collapse under one PAKAR summary header ("X pesan dari Y chat")
+  Future<void> showGroupedChatNotification({
+    required int roomId,
+    required String roomName,
+    required String roomType,
+    required String senderName,
+    required String body,
+    String messageId = '',
+    int? timestampMs,
+    Map<String, dynamic> payloadData = const {},
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final inbox = _loadInboxMap(prefs);
+      final key = '$roomId';
+      final existing = (inbox[key] is Map<String, dynamic>)
+          ? Map<String, dynamic>.from(inbox[key] as Map<String, dynamic>)
+          : <String, dynamic>{
+              'room_name': roomName,
+              'room_type': roomType,
+              'messages': <dynamic>[],
+            };
+
+      final msgList = List<Map<String, dynamic>>.from(
+        (existing['messages'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>(),
+      );
+
+      if (messageId.isEmpty || !msgList.any((m) => m['id'] == messageId)) {
+        msgList.add({
+          'id': messageId,
+          'sender': senderName,
+          'body': body,
+          'ts': timestampMs ?? DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+      if (msgList.length > 8) {
+        msgList.removeRange(0, msgList.length - 8);
+      }
+
+      existing['room_name'] = roomName;
+      existing['room_type'] = roomType;
+      existing['messages'] = msgList;
+      inbox[key] = existing;
+      await prefs.setString(_inboxPrefsKey, jsonEncode(inbox));
+
+      final androidMessages = msgList.map((m) {
+        final ts = DateTime.fromMillisecondsSinceEpoch(
+          (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        );
+        return Message(
+          (m['body'] ?? '').toString(),
+          ts,
+          Person(
+            name: (m['sender'] ?? 'Pengguna').toString(),
+            key: (m['sender'] ?? 'user').toString(),
+          ),
+        );
+      }).toList();
+
+      final style = MessagingStyleInformation(
+        const Person(name: 'Saya', key: 'me'),
+        groupConversation: roomType == 'department_group',
+        conversationTitle: roomName,
+        messages: androidMessages,
+      );
+
+      final roomNotifDetails = NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelId,
+          channelName,
+          channelDescription: channelDesc,
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: '@mipmap/ic_launcher',
+          groupKey: chatGroupKey,
+          styleInformation: style,
+          playSound: true,
+          enableVibration: true,
+          autoCancel: true,
+        ),
+      );
+
+      await _local.show(
+        id: 10000 + roomId,
+        title: roomName,
+        body: '$senderName: $body',
+        notificationDetails: roomNotifDetails,
+        payload: jsonEncode(payloadData),
+      );
+
+      await _updateGroupSummary(inbox);
+    } catch (_) {}
+  }
+
+  Future<void> _updateGroupSummary(Map<String, dynamic> inbox) async {
+    var totalMsgs = 0;
+    final summaryLines = <String>[];
+    for (final entry in inbox.values) {
+      if (entry is! Map<String, dynamic>) continue;
+      final rName = (entry['room_name'] ?? 'PAKAR').toString();
+      final msgs = (entry['messages'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      if (msgs.isEmpty) continue;
+      totalMsgs += msgs.length;
+      final last = msgs.last;
+      summaryLines.add('$rName • ${last['sender']}: ${last['body']}');
+    }
+
+    if (totalMsgs == 0) {
+      await _local.cancel(id: summaryNotificationId);
+      return;
+    }
+
+    final chatCount = summaryLines.length;
+    final summaryText = chatCount == 1
+        ? '$totalMsgs pesan baru'
+        : '$totalMsgs pesan dari $chatCount chat';
+
+    final summaryDetails = NotificationDetails(
+      android: AndroidNotificationDetails(
+        channelId,
+        channelName,
+        channelDescription: channelDesc,
+        importance: Importance.high,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+        groupKey: chatGroupKey,
+        setAsGroupSummary: true,
+        groupAlertBehavior: GroupAlertBehavior.children,
+        styleInformation: InboxStyleInformation(
+          summaryLines.take(6).toList(),
+          contentTitle: 'PAKAR',
+          summaryText: summaryText,
+        ),
+        autoCancel: true,
+      ),
+    );
+
+    await _local.show(
+      id: summaryNotificationId,
+      title: 'PAKAR',
+      body: summaryText,
+      notificationDetails: summaryDetails,
+    );
+  }
+
+  Future<void> clearRoomNotifications(int roomId) async {
+    try {
+      await _local.cancel(id: 10000 + roomId);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final inbox = _loadInboxMap(prefs);
+      if (inbox.remove('$roomId') != null) {
+        await prefs.setString(_inboxPrefsKey, jsonEncode(inbox));
+        await _updateGroupSummary(inbox);
+      }
+    } catch (_) {}
+  }
+
+  Map<String, dynamic> _loadInboxMap(SharedPreferences prefs) {
+    final raw = prefs.getString(_inboxPrefsKey);
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return <String, dynamic>{};
   }
 
   Future<void> showLocalNotification({

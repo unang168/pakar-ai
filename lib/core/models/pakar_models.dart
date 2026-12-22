@@ -189,9 +189,12 @@ class PakarRoom {
     this.canRequestReactivate = false,
     this.hasPendingRequest = false,
     this.pendingRequestId,
+    this.pendingRequest,
     this.messageCount = 0,
+    this.unreadCount = 0,
     this.lastMessageAt,
     this.lastMessagePreview = '',
+    this.lastSenderName = '',
     this.isAuditView = false,
   });
 
@@ -217,13 +220,50 @@ class PakarRoom {
   final bool canRequestReactivate;
   final bool hasPendingRequest;
   final int? pendingRequestId;
+  final PakarPrivateRequest? pendingRequest;
   final int messageCount;
+  final int unreadCount;
   final DateTime? lastMessageAt;
   final String lastMessagePreview;
+  final String lastSenderName;
   final bool isAuditView;
 
   bool get isGroup => roomType == 'department_group';
   bool get isPrivate => roomType == 'private_ai';
+
+  PakarRoom copyWith({int? unreadCount, String? state}) {
+    return PakarRoom(
+      id: id,
+      name: name,
+      roomType: roomType,
+      departmentId: departmentId,
+      departmentName: departmentName,
+      agent: agent,
+      ownerUserId: ownerUserId,
+      ownerName: ownerName,
+      ownerDepartment: ownerDepartment,
+      memberCount: memberCount,
+      state: state ?? this.state,
+      topic: topic,
+      purpose: purpose,
+      isAutoApproved: isAutoApproved,
+      expiresAt: expiresAt,
+      remainingSeconds: remainingSeconds,
+      isReadOnly: isReadOnly,
+      canSend: canSend,
+      sendBlockReason: sendBlockReason,
+      canRequestReactivate: canRequestReactivate,
+      hasPendingRequest: hasPendingRequest,
+      pendingRequestId: pendingRequestId,
+      pendingRequest: pendingRequest,
+      messageCount: messageCount,
+      unreadCount: unreadCount ?? this.unreadCount,
+      lastMessageAt: lastMessageAt,
+      lastMessagePreview: lastMessagePreview,
+      lastSenderName: lastSenderName,
+      isAuditView: isAuditView,
+    );
+  }
 
   Duration? get liveRemaining {
     if (expiresAt == null || state != 'active') return null;
@@ -259,11 +299,18 @@ class PakarRoom {
       canRequestReactivate: json['can_request_reactivate'] == true,
       hasPendingRequest: json['has_pending_request'] == true,
       pendingRequestId: (json['pending_request_id'] as num?)?.toInt(),
+      pendingRequest: json['pending_request'] is Map<String, dynamic>
+          ? PakarPrivateRequest.fromJson(
+              json['pending_request'] as Map<String, dynamic>,
+            )
+          : null,
       messageCount: (json['message_count'] as num?)?.toInt() ?? 0,
+      unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
       lastMessageAt: json['last_message_at'] != null
           ? DateTime.tryParse(json['last_message_at'].toString())?.toLocal()
           : null,
       lastMessagePreview: (json['last_message_preview'] ?? '').toString(),
+      lastSenderName: (json['last_sender_name'] ?? '').toString(),
       isAuditView: json['is_audit_view'] == true,
     );
   }

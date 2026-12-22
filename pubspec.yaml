@@ -1,7 +1,7 @@
 name: pakar_ai
 description: "PAKAR — Portal Asisten Kerja & Analisis Realtime (Group Chat Dept + Private AI Governance + Rich Content)"
 publish_to: 'none'
-version: 1.0.2+3
+version: 1.1.0+4
 
 environment:
   sdk: ^3.14.0

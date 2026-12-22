@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:excel/excel.dart' as xl;
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -120,6 +121,28 @@ class _FilePreviewScreenState extends ConsumerState<FilePreviewScreen> {
     return rows;
   }
 
+  Future<void> _downloadToDevice() async {
+    final data = _bytes;
+    if (data == null) return;
+    try {
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: 'Simpan ${widget.attachment.filename}',
+        fileName: widget.attachment.filename,
+        bytes: data,
+      );
+      if (!mounted) return;
+      if (savedUri != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('File disimpan: ${widget.attachment.filename}'),
+          ),
+        );
+      }
+    } catch (_) {
+      await _shareFile();
+    }
+  }
+
   Future<void> _shareFile() async {
     if (_cachedFile == null) return;
     await SharePlus.instance.share(
@@ -139,9 +162,15 @@ class _FilePreviewScreenState extends ConsumerState<FilePreviewScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (_bytes != null)
+            IconButton(
+              tooltip: 'Unduh / Simpan ke HP',
+              onPressed: _downloadToDevice,
+              icon: const Icon(Icons.download_rounded),
+            ),
           if (_cachedFile != null)
             IconButton(
-              tooltip: 'Bagikan / Simpan',
+              tooltip: 'Bagikan',
               onPressed: _shareFile,
               icon: const Icon(Icons.share_outlined),
             ),

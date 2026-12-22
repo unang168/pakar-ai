@@ -262,6 +262,12 @@ class RoomsState {
   final List<PakarAgent> agents;
   final String? error;
 
+  int get totalGroupUnread =>
+      groupRooms.fold<int>(0, (sum, r) => sum + r.unreadCount);
+
+  int get totalPrivateUnread =>
+      privateRooms.fold<int>(0, (sum, r) => sum + r.unreadCount);
+
   RoomsState copyWith({
     bool? loading,
     List<PakarRoom>? groupRooms,
@@ -317,6 +323,19 @@ class RoomsNotifier extends Notifier<RoomsState> {
     } catch (e) {
       state = state.copyWith(loading: false, error: e.toString());
     }
+  }
+
+  void markRoomReadLocally(int roomId) {
+    state = state.copyWith(
+      groupRooms: [
+        for (final r in state.groupRooms)
+          r.id == roomId ? r.copyWith(unreadCount: 0) : r,
+      ],
+      privateRooms: [
+        for (final r in state.privateRooms)
+          r.id == roomId ? r.copyWith(unreadCount: 0) : r,
+      ],
+    );
   }
 
   void clear() {

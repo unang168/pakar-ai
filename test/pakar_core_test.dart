@@ -129,6 +129,35 @@ Berikut performa bulan ini:
       expect(bodUser.isBod, isTrue);
       expect(bodUser.canApproveRegistration, isFalse);
       expect(bodUser.canApprovePrivate, isTrue);
+
+      final room = PakarRoom.fromJson({
+        'id': 37,
+        'name': 'Odoo (MIS)',
+        'room_type': 'private_ai',
+        'state': 'pending',
+        'unread_count': 3,
+        'last_sender_name': 'Pak Yosep',
+        'has_pending_request': true,
+        'pending_request_id': 9,
+        'pending_request': {
+          'id': 9,
+          'request_type': 'new',
+          'room_id': 37,
+          'requester_id': 2,
+          'requester_name': 'Yosep',
+          'agent_id': 1,
+          'agent_name': 'Agent MIS',
+          'topic': 'Odoo',
+          'reason': 'Analisis modul',
+          'requested_hours': 24,
+          'approved_hours': 24,
+          'state': 'pending',
+        },
+      });
+      expect(room.unreadCount, 3);
+      expect(room.lastSenderName, 'Pak Yosep');
+      expect(room.pendingRequest?.requestedHours, 24);
+      expect(room.copyWith(unreadCount: 0).unreadCount, 0);
     });
   });
 

@@ -19,6 +19,7 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   int _tabIndex = 0;
+  int _approvalsRefreshTick = 0;
   Timer? _bgRefreshTimer;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -46,7 +47,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void _handleNotificationTap(Map<String, dynamic> data) {
     final type = (data['type'] ?? '').toString();
     if (type.startsWith('approval_')) {
-      setState(() => _tabIndex = 2);
+      setState(() {
+        _tabIndex = 2;
+        _approvalsRefreshTick++;
+      });
     } else if (type.startsWith('private_')) {
       setState(() => _tabIndex = 1);
     } else if (type == 'chat_message' || type == 'hermes_cron') {
@@ -59,8 +63,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
+    final roomsState = ref.watch(roomsProvider);
     final user = auth.user;
     final pendingCount = auth.approvalsSummary.totalPending;
+    final groupUnread = roomsState.totalGroupUnread;
+    final privateUnread = roomsState.totalPrivateUnread;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final titles = [
@@ -126,10 +133,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       ),
       body: IndexedStack(
         index: _tabIndex,
-        children: const [
-          GroupListScreen(),
-          PrivateListScreen(),
-          WorkspaceScreen(),
+        children: [
+          const GroupListScreen(),
+          const PrivateListScreen(),
+          WorkspaceScreen(refreshTick: _approvalsRefreshTick),
         ],
       ),
       bottomNavigationBar: SafeArea(
@@ -147,20 +154,36 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 icon: Icons.home_rounded,
                 label: 'Grup Dept',
                 selected: _tabIndex == 0,
-                onTap: () => setState(() => _tabIndex = 0),
+                badgeCount: groupUnread,
+                badgeColor: PakarColors.emerald,
+                onTap: () {
+                  setState(() => _tabIndex = 0);
+                  ref.read(roomsProvider.notifier).refresh(silent: true);
+                },
               ),
               _NavPill(
                 icon: Icons.auto_awesome_rounded,
                 label: 'Private AI',
                 selected: _tabIndex == 1,
-                onTap: () => setState(() => _tabIndex = 1),
+                badgeCount: privateUnread,
+                badgeColor: PakarColors.emerald,
+                onTap: () {
+                  setState(() => _tabIndex = 1);
+                  ref.read(roomsProvider.notifier).refresh(silent: true);
+                },
               ),
               _NavPill(
                 icon: Icons.grid_view_rounded,
                 label: (user?.canApprovePrivate ?? false) ? 'Approvals' : 'Agents',
                 selected: _tabIndex == 2,
                 badgeCount: (user?.canApprovePrivate ?? false) ? pendingCount : 0,
-                onTap: () => setState(() => _tabIndex = 2),
+                badgeColor: PakarColors.rose,
+                onTap: () {
+                  setState(() {
+                    _tabIndex = 2;
+                    _approvalsRefreshTick++;
+                  });
+                },
               ),
             ],
           ),
@@ -177,6 +200,7 @@ class _NavPill extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.badgeCount = 0,
+    this.badgeColor = PakarColors.rose,
   });
 
   final IconData icon;
@@ -184,6 +208,7 @@ class _NavPill extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final int badgeCount;
+  final Color badgeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +250,7 @@ class _NavPill extends StatelessWidget {
                         vertical: 1,
                       ),
                       decoration: BoxDecoration(
-                        color: PakarColors.rose,
+                        color: badgeColor,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(

@@ -66,18 +66,41 @@ class _GroupRoomTile extends ConsumerWidget {
   const _GroupRoomTile({required this.room});
   final PakarRoom room;
 
+  String _formatChatTime(DateTime? dt) {
+    if (dt == null) return '';
+    final now = DateTime.now();
+    if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
+      return DateFormat('HH.mm').format(dt);
+    }
+    return DateFormat('dd/MM').format(dt);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final timeStr = room.lastMessageAt != null
-        ? DateFormat('dd/MM HH:mm').format(room.lastMessageAt!)
-        : '';
+    final hasUnread = room.unreadCount > 0;
+    final timeStr = _formatChatTime(room.lastMessageAt);
+    final previewLine = room.lastMessagePreview.isNotEmpty
+        ? (room.lastSenderName.isNotEmpty
+            ? '${room.lastSenderName}: ${room.lastMessagePreview}'
+            : room.lastMessagePreview)
+        : 'Belum ada pesan • Ketuk untuk mulai koordinasi tim';
 
     return Card(
       margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: hasUnread
+              ? PakarColors.emerald.withValues(alpha: 0.55)
+              : Theme.of(context).dividerColor,
+          width: hasUnread ? 1.2 : 1.0,
+        ),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () async {
+          ref.read(roomsProvider.notifier).markRoomReadLocally(room.id);
           await Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => ChatRoomScreen(initialRoom: room),
@@ -89,17 +112,40 @@ class _GroupRoomTile extends ConsumerWidget {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: PakarColors.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(
-                  Icons.forum_rounded,
-                  color: PakarColors.accent,
-                ),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: (hasUnread ? PakarColors.emerald : PakarColors.accent)
+                          .withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.forum_rounded,
+                      color: hasUnread ? PakarColors.emerald : PakarColors.accent,
+                    ),
+                  ),
+                  if (hasUnread)
+                    Positioned(
+                      right: -2,
+                      top: -2,
+                      child: Container(
+                        width: 11,
+                        height: 11,
+                        decoration: BoxDecoration(
+                          color: PakarColors.emerald,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isDark ? PakarColors.darkSurface : Colors.white,
+                            width: 1.8,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -113,8 +159,9 @@ class _GroupRoomTile extends ConsumerWidget {
                             room.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
+                            style: TextStyle(
+                              fontWeight:
+                                  hasUnread ? FontWeight.w800 : FontWeight.w700,
                               fontSize: 15,
                             ),
                           ),
@@ -123,27 +170,66 @@ class _GroupRoomTile extends ConsumerWidget {
                           Text(
                             timeStr,
                             style: TextStyle(
-                              fontSize: 11,
-                              color: isDark
-                                  ? PakarColors.darkTextSecondary
-                                  : PakarColors.lightTextSecondary,
+                              fontSize: 11.5,
+                              fontWeight:
+                                  hasUnread ? FontWeight.w700 : FontWeight.w400,
+                              color: hasUnread
+                                  ? PakarColors.emerald
+                                  : (isDark
+                                      ? PakarColors.darkTextSecondary
+                                      : PakarColors.lightTextSecondary),
                             ),
                           ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      room.lastMessagePreview.isNotEmpty
-                          ? room.lastMessagePreview
-                          : 'Belum ada pesan • Ketuk untuk mulai koordinasi tim',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDark
-                            ? PakarColors.darkTextSecondary
-                            : PakarColors.lightTextSecondary,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            previewLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight:
+                                  hasUnread ? FontWeight.w600 : FontWeight.w400,
+                              color: hasUnread
+                                  ? (isDark
+                                      ? PakarColors.darkTextPrimary
+                                      : PakarColors.lightTextPrimary)
+                                  : (isDark
+                                      ? PakarColors.darkTextSecondary
+                                      : PakarColors.lightTextSecondary),
+                            ),
+                          ),
+                        ),
+                        if (hasUnread) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            constraints: const BoxConstraints(minWidth: 22),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: PakarColors.emerald,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              room.unreadCount > 99
+                                  ? '99+'
+                                  : '${room.unreadCount}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.black,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 6),
                     Row(

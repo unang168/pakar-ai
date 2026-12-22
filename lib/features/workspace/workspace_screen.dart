@@ -8,7 +8,9 @@ import '../chat/chat_room_screen.dart';
 import '../chat/private_request_sheet.dart';
 
 class WorkspaceScreen extends ConsumerStatefulWidget {
-  const WorkspaceScreen({super.key});
+  const WorkspaceScreen({super.key, this.refreshTick = 0});
+
+  final int refreshTick;
 
   @override
   ConsumerState<WorkspaceScreen> createState() => _WorkspaceScreenState();
@@ -25,6 +27,15 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
   void initState() {
     super.initState();
     Future.microtask(_loadApprovals);
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkspaceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _loadApprovals();
+      ref.read(roomsProvider.notifier).refresh(silent: true);
+    }
   }
 
   Future<void> _loadApprovals() async {

@@ -178,7 +178,7 @@ class PakarApiClient {
       'phone': phone,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.0.2',
+      'app_version': '1.1.0',
       'fcm_token': fcmToken,
     });
     return (
@@ -197,7 +197,7 @@ class PakarApiClient {
       'password': password,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.0.2',
+      'app_version': '1.1.0',
       'fcm_token': fcmToken,
     });
     return (
@@ -227,7 +227,7 @@ class PakarApiClient {
   Future<void> syncFcmToken(String fcmToken) async {
     await _request('POST', '/devices/fcm-token', data: {
       'fcm_token': fcmToken,
-      'app_version': '1.0.2',
+      'app_version': '1.1.0',
     });
   }
 
@@ -293,6 +293,16 @@ class PakarApiClient {
           .map((e) => (e as num).toInt())
           .toList(),
     );
+  }
+
+  Future<void> markRoomRead(int roomId, {int? lastMessageId}) async {
+    try {
+      await _request(
+        'POST',
+        '/rooms/$roomId/read',
+        data: {'last_message_id': ?lastMessageId},
+      );
+    } catch (_) {}
   }
 
   Future<PakarMessage> fetchSingleMessage(int messageId) async {

@@ -198,16 +198,52 @@ class _PrivateRoomCard extends ConsumerWidget {
               ),
               if (room.lastMessagePreview.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text(
-                  room.lastMessagePreview,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: isDark
-                        ? PakarColors.darkTextSecondary
-                        : PakarColors.lightTextSecondary,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        room.lastMessagePreview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: room.unreadCount > 0
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: room.unreadCount > 0
+                              ? (isDark
+                                  ? PakarColors.darkTextPrimary
+                                  : PakarColors.lightTextPrimary)
+                              : (isDark
+                                  ? PakarColors.darkTextSecondary
+                                  : PakarColors.lightTextSecondary),
+                        ),
+                      ),
+                    ),
+                    if (room.unreadCount > 0) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        constraints: const BoxConstraints(minWidth: 22),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: PakarColors.emerald,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          room.unreadCount > 99 ? '99+' : '${room.unreadCount}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.black,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ],

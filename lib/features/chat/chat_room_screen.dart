@@ -39,14 +39,22 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
 
   Timer? _pollTimer;
   Timer? _countdownTimer;
+  int _approveHours = 24;
+  bool _decidingRequest = false;
 
   @override
   void initState() {
     super.initState();
     _room = widget.initialRoom;
+    _approveHours = _room.pendingRequest?.requestedHours ?? 24;
     if (widget.initialPrompt != null && widget.initialPrompt!.isNotEmpty) {
       _inputCtrl.text = widget.initialPrompt!;
     }
+    Future.microtask(() {
+      ref.read(notificationServiceProvider).setActiveRoom(_room.id);
+      ref.read(roomsProvider.notifier).markRoomReadLocally(_room.id);
+      ref.read(apiClientProvider).markRoomRead(_room.id);
+    });
     _loadInitial();
     _startPolling();
     _countdownTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -58,6 +66,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
 
   @override
   void dispose() {
+    ref.read(notificationServiceProvider).setActiveRoom(null);
     _pollTimer?.cancel();
     _countdownTimer?.cancel();
     _inputCtrl.dispose();
@@ -82,7 +91,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         _room = res.room;
         _messages = res.messages;
         _loading = false;
+        if (res.room.pendingRequest != null) {
+          _approveHours = res.room.pendingRequest!.requestedHours;
+        }
       });
+      ref.read(roomsProvider.notifier).markRoomReadLocally(_room.id);
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
@@ -559,10 +572,200 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     );
   }
 
+  Future<void> _decidePendingRequestInChat(String decision) async {
+    final reqId = _room.pendingRequestId;
+    if (reqId == null || _decidingRequest) return;
+
+    var note = '';
+    if (decision == 'reject') {
+      final ctrl = TextEditingController();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Tolak Pengajuan Private Chat?'),
+          content: TextField(
+            controller: ctrl,
+            decoration: const InputDecoration(
+              labelText: 'Alasan penolakan',
+              hintText: 'Contoh: Gunakan Group Chat departemen terkait',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: PakarColors.rose),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Tolak'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      note = ctrl.text.trim();
+    }
+
+    setState(() => _decidingRequest = true);
+    try {
+      await ref.read(apiClientProvider).decidePrivateRequest(
+            reqId,
+            decision: decision,
+            approvedHours: decision == 'approve' ? _approveHours : null,
+            note: note,
+          );
+      if (!mounted) return;
+      setState(() => _decidingRequest = false);
+      await _loadInitial();
+      ref.read(roomsProvider.notifier).refresh(silent: true);
+      ref.read(authProvider.notifier).refreshProfile();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            decision == 'approve'
+                ? 'Sesi private disetujui ($_approveHours jam).'
+                : 'Pengajuan sesi private ditolak.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _decidingRequest = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   Widget _buildBottomComposer(BuildContext context, String agentTag) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final user = ref.watch(authProvider).user;
 
     if (!_room.canSend) {
+      // Allow IT & BOD to Approve/Reject pending private requests directly inside ChatRoomScreen!
+      if ((user?.canApprovePrivate ?? false) &&
+          _room.hasPendingRequest &&
+          _room.pendingRequestId != null) {
+        final req = _room.pendingRequest;
+        return SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            decoration: BoxDecoration(
+              color: isDark ? PakarColors.darkSurface : Colors.white,
+              border: Border(
+                top: BorderSide(color: PakarColors.amber.withValues(alpha: 0.45)),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.verified_user_outlined,
+                      size: 18,
+                      color: PakarColors.amber,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        req != null
+                            ? 'Persetujuan IT/BOD • ${req.requesterName} (${req.requestedHours}j)'
+                            : 'Persetujuan Sesi Private (IT/BOD)',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (req != null && req.reason.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Alasan: ${req.reason}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      const Text(
+                        'Durasi: ',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      for (final h in const [4, 12, 24, 48, 72])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text('${h}j', style: const TextStyle(fontSize: 11.5)),
+                            selected: _approveHours == h,
+                            onSelected: (_) => setState(() => _approveHours = h),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: PakarColors.rose,
+                        ),
+                        onPressed: _decidingRequest
+                            ? null
+                            : () => _decidePendingRequestInChat('reject'),
+                        child: const Text('Tolak'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: PakarColors.emerald,
+                        ),
+                        onPressed: _decidingRequest
+                            ? null
+                            : () => _decidePendingRequestInChat('approve'),
+                        icon: _decidingRequest
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_rounded, size: 18),
+                        label: Text('Setujui (${_approveHours}j)'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      final readOnlyText = _room.state == 'pending'
+          ? 'Menunggu persetujuan sesi private dari IT/BOD...'
+          : (_room.hasPendingRequest
+              ? 'Menunggu persetujuan aktivasi ulang dari IT/BOD...'
+              : (_room.isAuditView
+                  ? 'Mode Audit IT/BOD — Hanya Baca'
+                  : 'Sesi berstatus Read-Only.'));
+
       return SafeArea(
         top: false,
         child: Container(
@@ -577,11 +780,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  _room.hasPendingRequest
-                      ? 'Menunggu persetujuan aktivasi ulang dari IT/BOD...'
-                      : (_room.isAuditView
-                          ? 'Mode Audit IT/BOD — Hanya Baca'
-                          : 'Sesi berstatus Read-Only.'),
+                  readOnlyText,
                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
                 ),
               ),
