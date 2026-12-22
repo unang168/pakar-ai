@@ -6,14 +6,41 @@ import 'core/theme/pakar_theme.dart';
 import 'features/auth/login_register_screen.dart';
 import 'features/auth/pending_approval_screen.dart';
 import 'features/home/home_shell.dart';
+import 'features/settings/force_update_screen.dart';
 
-class PakarApp extends ConsumerWidget {
+class PakarApp extends ConsumerStatefulWidget {
   const PakarApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PakarApp> createState() => _PakarAppState();
+}
+
+class _PakarAppState extends ConsumerState<PakarApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(appUpdateProvider.notifier).checkNow();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final auth = ref.watch(authProvider);
+    final updateState = ref.watch(appUpdateProvider);
 
     Widget home;
     if (!auth.initialized) {
@@ -33,6 +60,12 @@ class PakarApp extends ConsumerWidget {
       theme: PakarTheme.light(fontScale: settings.fontScale),
       darkTheme: PakarTheme.dark(fontScale: settings.fontScale),
       home: home,
+      builder: (context, child) {
+        if (updateState.updateRequired && updateState.latest != null) {
+          return ForceUpdateScreen(latest: updateState.latest!);
+        }
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

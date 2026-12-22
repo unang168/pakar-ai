@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/config/pakar_version.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/pakar_theme.dart';
 
@@ -18,8 +19,8 @@ class GeneralSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
-  static const int currentVersionCode = 6;
-  static const String currentVersionName = '1.2.1';
+  static const int currentVersionCode = PakarVersion.code;
+  static const String currentVersionName = PakarVersion.name;
 
   bool _checkingUpdate = false;
 
@@ -56,6 +57,10 @@ class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
         return;
       }
       final latest = res.latest!;
+      if (res.forceUpdate || latest.isMandatory) {
+        ref.read(appUpdateProvider.notifier).markUpdateRequired(latest);
+        return;
+      }
       final download = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(

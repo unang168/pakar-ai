@@ -6,10 +6,10 @@
 
 ## Unduh APK Android
 
-Unduh versi terbaru di **[Halaman Releases PAKAR](https://github.com/unang168/pakar-ai/releases/latest)** lalu pilih file **`PAKAR-v1.2.1-arm64-v8a.apk`**.
+Unduh versi terbaru di **[Halaman Releases PAKAR](https://github.com/unang168/pakar-ai/releases/latest)** lalu pilih file **`PAKAR-v1.2.2-arm64-v8a.apk`**.
 
 ### Cara Install di HP Android
-1. Unduh file `PAKAR-v1.2.1-arm64-v8a.apk` dari halaman Releases.
+1. Unduh file `PAKAR-v1.2.2-arm64-v8a.apk` dari halaman Releases.
 2. Ketuk file APK hasil unduhan.
 3. Jika muncul peringatan keamanan Android, aktifkan **Izinkan dari sumber ini (*Install unknown apps*)**.
 4. Ketuk **Install** dan buka **PAKAR**.

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../config/pakar_version.dart';
 import '../models/pakar_models.dart';
 import '../storage/app_settings_store.dart';
 
@@ -32,6 +33,7 @@ class PakarApiClient {
   String? _bearerToken;
   late Dio _dio;
   final List<String> _debugLogs = [];
+  void Function(AppReleaseInfo latest)? onUpdateRequired;
 
   List<String> get debugLogs => List.unmodifiable(_debugLogs);
 
@@ -60,6 +62,8 @@ class PakarApiClient {
     final base = _settings.serverBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final headers = <String, dynamic>{
       'Accept': 'application/json',
+      'X-Pakar-Version-Code': '${PakarVersion.code}',
+      'X-Pakar-Version-Name': PakarVersion.name,
     };
     if (_bearerToken != null && _bearerToken!.isNotEmpty) {
       headers['Authorization'] = 'Bearer $_bearerToken';
@@ -104,6 +108,12 @@ class PakarApiClient {
       if (status >= 200 && status < 300 && map['ok'] != false) {
         return map;
       }
+      if (status == 426 || map['error_code'] == 'UPDATE_REQUIRED') {
+        final latestJson = map['latest'];
+        if (latestJson is Map<String, dynamic>) {
+          onUpdateRequired?.call(AppReleaseInfo.fromJson(latestJson));
+        }
+      }
       throw PakarApiException(
         (map['error'] ?? 'Permintaan gagal (HTTP $status)').toString(),
         statusCode: status,
@@ -140,17 +150,25 @@ class PakarApiClient {
         .toList();
   }
 
-  Future<({bool hasUpdate, AppReleaseInfo? latest})> checkAppVersion(
-    int currentVersionCode,
-  ) async {
+  Future<({bool hasUpdate, bool forceUpdate, AppReleaseInfo? latest})>
+      checkAppVersion(
+    int currentVersionCode, {
+    String? currentVersionName,
+  }) async {
     final res = await _request(
       'GET',
       '/app/version',
-      query: {'version_code': currentVersionCode},
+      query: {
+        'version_code': currentVersionCode,
+        if (currentVersionName != null && currentVersionName.isNotEmpty)
+          'version_name': currentVersionName,
+      },
     );
     final latestJson = res['latest'];
+    final hasUpdate = res['has_update'] == true;
     return (
-      hasUpdate: res['has_update'] == true,
+      hasUpdate: hasUpdate,
+      forceUpdate: res['force_update'] == true || hasUpdate,
       latest: latestJson is Map<String, dynamic>
           ? AppReleaseInfo.fromJson(latestJson)
           : null,
@@ -178,7 +196,7 @@ class PakarApiClient {
       'phone': phone,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.2.1',
+      'app_version': PakarVersion.name,
       'fcm_token': fcmToken,
     });
     return (
@@ -197,7 +215,7 @@ class PakarApiClient {
       'password': password,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.2.1',
+      'app_version': PakarVersion.name,
       'fcm_token': fcmToken,
     });
     return (
@@ -227,7 +245,7 @@ class PakarApiClient {
   Future<void> syncFcmToken(String fcmToken) async {
     await _request('POST', '/devices/fcm-token', data: {
       'fcm_token': fcmToken,
-      'app_version': '1.2.1',
+      'app_version': PakarVersion.name,
     });
   }
 

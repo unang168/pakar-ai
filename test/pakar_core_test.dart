@@ -8,6 +8,7 @@ import 'package:pakar_ai/core/storage/app_settings_store.dart';
 import 'package:pakar_ai/features/rich_content/rich_content_parser.dart';
 import 'package:pakar_ai/features/rich_content/rich_message_view.dart';
 import 'package:pakar_ai/features/rich_content/table_exporter.dart';
+import 'package:pakar_ai/features/settings/force_update_screen.dart';
 import 'package:pakar_ai/features/settings/technical_settings_screen.dart';
 
 void main() {
@@ -322,6 +323,28 @@ implementasi untuk MIS dan OPS
       );
       expect(find.text('Area Khusus Tim IT'), findsOneWidget);
       expect(find.text('Buka Settingan Teknis'), findsOneWidget);
+    });
+
+    testWidgets('ForceUpdateScreen blocks app with version comparison & download CTA', (
+      tester,
+    ) async {
+      final latest = AppReleaseInfo.fromJson({
+        'version_name': '2.0.0',
+        'version_code': 20,
+        'download_url': 'https://github.com/unang168/pakar-ai/releases/latest',
+        'changelog': 'Pembaruan wajib keamanan & fitur baru.',
+        'is_mandatory': true,
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(home: ForceUpdateScreen(latest: latest)),
+        ),
+      );
+      expect(find.text('UPDATE WAJIB TERSEDIA'), findsOneWidget);
+      expect(find.text('Upgrade PAKAR ke v2.0.0'), findsOneWidget);
+      expect(find.text('Unduh & Upgrade ke v2.0.0'), findsOneWidget);
+      expect(find.text('Pembaruan wajib keamanan & fitur baru.'), findsOneWidget);
     });
   });
 }

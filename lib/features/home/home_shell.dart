@@ -84,6 +84,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final roomId = int.tryParse((data['room_id'] ?? '').toString());
     final roomType = (data['room_type'] ?? '').toString();
 
+    if (type == 'app_update') {
+      await ref.read(appUpdateProvider.notifier).checkNow(force: true);
+      return;
+    }
+
     ref.read(authProvider.notifier).refreshProfile();
 
     if (type == 'approval_registration') {

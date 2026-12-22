@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/pakar_version.dart';
 import '../models/pakar_models.dart';
 import '../network/pakar_api_client.dart';
 import '../notifications/notification_service.dart';
@@ -42,6 +43,103 @@ final apiClientProvider = Provider<PakarApiClient>((ref) {
   final settings = ref.read(settingsProvider);
   return PakarApiClient(settings: settings);
 });
+
+class AppUpdateState {
+  const AppUpdateState({
+    this.checking = false,
+    this.updateRequired = false,
+    this.latest,
+    this.lastCheckedAt,
+    this.notifiedVersionCode,
+  });
+
+  final bool checking;
+  final bool updateRequired;
+  final AppReleaseInfo? latest;
+  final DateTime? lastCheckedAt;
+  final int? notifiedVersionCode;
+
+  AppUpdateState copyWith({
+    bool? checking,
+    bool? updateRequired,
+    AppReleaseInfo? latest,
+    bool clearLatest = false,
+    DateTime? lastCheckedAt,
+    int? notifiedVersionCode,
+  }) {
+    return AppUpdateState(
+      checking: checking ?? this.checking,
+      updateRequired: updateRequired ?? this.updateRequired,
+      latest: clearLatest ? null : (latest ?? this.latest),
+      lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
+      notifiedVersionCode: notifiedVersionCode ?? this.notifiedVersionCode,
+    );
+  }
+}
+
+class AppUpdateNotifier extends Notifier<AppUpdateState> {
+  @override
+  AppUpdateState build() => const AppUpdateState();
+
+  Future<void> checkNow({bool force = false}) async {
+    if (state.checking) return;
+    final now = DateTime.now();
+    if (!force &&
+        state.lastCheckedAt != null &&
+        now.difference(state.lastCheckedAt!) < const Duration(seconds: 20)) {
+      return;
+    }
+
+    state = state.copyWith(checking: true);
+    try {
+      final res = await ref.read(apiClientProvider).checkAppVersion(
+            PakarVersion.code,
+            currentVersionName: PakarVersion.name,
+          );
+      if (res.hasUpdate && res.latest != null) {
+        markUpdateRequired(res.latest!);
+        state = state.copyWith(checking: false, lastCheckedAt: now);
+      } else {
+        state = state.copyWith(
+          checking: false,
+          updateRequired: false,
+          clearLatest: true,
+          lastCheckedAt: now,
+        );
+      }
+    } catch (_) {
+      state = state.copyWith(checking: false, lastCheckedAt: now);
+    }
+  }
+
+  void markUpdateRequired(AppReleaseInfo latest) {
+    final alreadyNotified = state.notifiedVersionCode == latest.versionCode;
+    state = state.copyWith(
+      updateRequired: true,
+      latest: latest,
+      notifiedVersionCode: latest.versionCode,
+    );
+    if (!alreadyNotified) {
+      unawaited(
+        ref.read(notificationServiceProvider).showLocalNotification(
+          title: 'Update Wajib PAKAR v${latest.versionName}',
+          body:
+              'Versi baru PAKAR tersedia (v${latest.versionName}). Aplikasi wajib diperbarui sebelum digunakan.',
+          data: {
+            'type': 'app_update',
+            'version_name': latest.versionName,
+            'version_code': '${latest.versionCode}',
+            'download_url': latest.downloadUrl,
+          },
+        ),
+      );
+    }
+  }
+}
+
+final appUpdateProvider = NotifierProvider<AppUpdateNotifier, AppUpdateState>(
+  AppUpdateNotifier.new,
+);
 
 class AuthState {
   const AuthState({
@@ -99,13 +197,24 @@ class AuthNotifier extends Notifier<AuthState> {
     final notif = ref.read(notificationServiceProvider);
     await notif.initialize();
 
+    final api = ref.read(apiClientProvider);
+    api.onUpdateRequired = (latest) {
+      ref.read(appUpdateProvider.notifier).markUpdateRequired(latest);
+    };
+
+    // Auto-detect mandatory app upgrade immediately upon launch
+    await ref.read(appUpdateProvider.notifier).checkNow(force: true);
+
     final savedToken = await store.readToken();
+    if (ref.read(appUpdateProvider).updateRequired) {
+      state = state.copyWith(initialized: true, token: savedToken);
+      return;
+    }
     if (savedToken == null || savedToken.isEmpty) {
       state = state.copyWith(initialized: true);
       return;
     }
 
-    final api = ref.read(apiClientProvider);
     api.updateConfig(settings: loadedSettings, bearerToken: savedToken);
     try {
       final me = await api.fetchMe();
