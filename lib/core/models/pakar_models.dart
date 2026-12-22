@@ -41,6 +41,7 @@ class PakarUser {
     this.canApproveRegistration = false,
     this.canApprovePrivate = false,
     this.canAutoApprovePrivate = false,
+    this.canApproveGitlabMerge = false,
     this.createdAt,
   });
 
@@ -62,6 +63,7 @@ class PakarUser {
   final bool canApproveRegistration;
   final bool canApprovePrivate;
   final bool canAutoApprovePrivate;
+  final bool canApproveGitlabMerge;
   final DateTime? createdAt;
 
   bool get isApproved => state == 'approved';
@@ -110,6 +112,7 @@ class PakarUser {
       canApproveRegistration: json['can_approve_registration'] == true,
       canApprovePrivate: json['can_approve_private'] == true,
       canAutoApprovePrivate: json['can_auto_approve_private'] == true,
+      canApproveGitlabMerge: json['can_approve_gitlab_merge'] == true,
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())?.toLocal()
           : null,

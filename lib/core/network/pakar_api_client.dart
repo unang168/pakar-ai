@@ -564,4 +564,33 @@ class PakarApiClient {
   Future<void> deleteCron(int jobId) async {
     await _request('POST', '/crons/$jobId/delete');
   }
+
+  // ------------------------------------------------------------------
+  // GitLab MR Approval Action (Manager MIS Only)
+  // ------------------------------------------------------------------
+  Future<({PakarMessage message, PakarMessage? agentMessage, PakarRoom room})>
+      executeGitlabMrAction({
+    required int roomId,
+    required int mrIid,
+    required String action,
+    bool acceptHighRisk = false,
+    bool whenPipelineSucceeds = false,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/rooms/$roomId/gitlab-mr/$mrIid/action',
+      data: {
+        'action': action,
+        'accept_high_risk': acceptHighRisk,
+        'when_pipeline_succeeds': whenPipelineSucceeds,
+      },
+    );
+    return (
+      message: PakarMessage.fromJson(res['message'] as Map<String, dynamic>),
+      agentMessage: res['agent_message'] is Map<String, dynamic>
+          ? PakarMessage.fromJson(res['agent_message'] as Map<String, dynamic>)
+          : null,
+      room: PakarRoom.fromJson(res['room'] as Map<String, dynamic>),
+    );
+  }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/models/pakar_models.dart';
 import '../../core/providers/app_providers.dart';
@@ -15,11 +16,19 @@ class RichMessageView extends StatelessWidget {
     required this.markdown,
     this.attachments = const [],
     this.isUserBubble = false,
+    this.roomId,
+    this.onGitlabMrActionResult,
   });
 
   final String markdown;
   final List<PakarAttachment> attachments;
   final bool isUserBubble;
+  final int? roomId;
+  final void Function(
+    PakarMessage userMsg,
+    PakarMessage? agentMsg,
+    PakarRoom room,
+  )? onGitlabMrActionResult;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +79,11 @@ class RichMessageView extends StatelessWidget {
       UiAlertSegment s => UiAlertBanner(segment: s),
       UiChartSegment s => UiChartCard(segment: s),
       UiGallerySegment s => UiGalleryGrid(segment: s),
+      UiGitlabMrSegment s => UiGitlabMrCard(
+          segment: s,
+          roomId: roomId,
+          onActionCompleted: onGitlabMrActionResult,
+        ),
     };
   }
 }
@@ -1450,6 +1464,411 @@ class _AttachmentCard extends StatelessWidget {
             Icon(Icons.download_for_offline_outlined, color: color, size: 18),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Interactive GitLab Merge Request card rendered inside Grup QA Implementor.
+/// Displays Approve & Merge / Post Comment actions exclusively for Manager MIS.
+class UiGitlabMrCard extends ConsumerStatefulWidget {
+  const UiGitlabMrCard({
+    super.key,
+    required this.segment,
+    this.roomId,
+    this.onActionCompleted,
+    this.canApproveOverride,
+  });
+
+  final UiGitlabMrSegment segment;
+  final int? roomId;
+  final void Function(
+    PakarMessage userMsg,
+    PakarMessage? agentMsg,
+    PakarRoom room,
+  )? onActionCompleted;
+  final bool? canApproveOverride;
+
+  @override
+  ConsumerState<UiGitlabMrCard> createState() => _UiGitlabMrCardState();
+}
+
+class _UiGitlabMrCardState extends ConsumerState<UiGitlabMrCard> {
+  bool _submitting = false;
+
+  Future<void> _openGitlabUrl() async {
+    final uri = Uri.tryParse(widget.segment.webUrl.trim());
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _confirmAndRunAction(String action) async {
+    final roomId = widget.roomId;
+    if (roomId == null || _submitting) return;
+    final seg = widget.segment;
+
+    var acceptHighRisk = false;
+    var whenPipelineSucceeds = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final canConfirm =
+                action != 'merge' || !seg.isHighRisk || acceptHighRisk;
+            return AlertDialog(
+              title: Text(
+                action == 'merge'
+                    ? 'Setujui & Merge MR !${seg.iid}?'
+                    : 'Post Komentar QA ke MR !${seg.iid}?',
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    seg.title,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Branch: ${seg.sourceBranch} → ${seg.targetBranch}\nAuthor: ${seg.author}',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  if (action == 'merge' && seg.isHighRisk) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: PakarColors.rose.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: PakarColors.rose.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: acceptHighRisk,
+                        onChanged: (v) =>
+                            setDialogState(() => acceptHighRisk = v == true),
+                        title: const Text(
+                          'MR ini berisiko TINGGI. Saya (Manager MIS) tetap menyetujui merge.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: PakarColors.rose,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (action == 'merge') ...[
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Merge saat pipeline sukses',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      value: whenPipelineSucceeds,
+                      onChanged: (v) =>
+                          setDialogState(() => whenPipelineSucceeds = v),
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: action == 'merge'
+                        ? (seg.isHighRisk
+                            ? PakarColors.amber
+                            : PakarColors.emerald)
+                        : PakarColors.accent,
+                    foregroundColor: action == 'merge' && seg.isHighRisk
+                        ? Colors.black
+                        : Colors.white,
+                  ),
+                  onPressed: canConfirm ? () => Navigator.pop(ctx, true) : null,
+                  child: Text(
+                    action == 'merge' ? 'Setujui & Merge' : 'Post Komentar',
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => _submitting = true);
+    try {
+      final res = await ref.read(apiClientProvider).executeGitlabMrAction(
+            roomId: roomId,
+            mrIid: seg.iid,
+            action: action,
+            acceptHighRisk: acceptHighRisk,
+            whenPipelineSucceeds: whenPipelineSucceeds,
+          );
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      widget.onActionCompleted?.call(res.message, res.agentMessage, res.room);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            action == 'merge'
+                ? 'Persetujuan merge MR !${seg.iid} dikirim ke QA Implementor.'
+                : 'Permintaan post komentar MR !${seg.iid} dikirim.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final seg = widget.segment;
+    final user = ref.watch(authProvider).user;
+    final canApprove =
+        widget.canApproveOverride ?? (user?.canApproveGitlabMerge ?? false);
+
+    final (Color riskColor, String riskText) = switch (seg.riskLevel.toLowerCase()) {
+      'tinggi' || 'high' => (PakarColors.rose, 'RISIKO TINGGI'),
+      'sedang' || 'medium' => (PakarColors.amber, 'RISIKO SEDANG'),
+      'rendah' || 'low' => (PakarColors.emerald, 'RISIKO RENDAH'),
+      _ => (PakarColors.chartBlue, 'INFO'),
+    };
+    final subtle = isDark
+        ? PakarColors.darkTextSecondary
+        : PakarColors.lightTextSecondary;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? PakarColors.darkSurface : PakarColors.lightSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: riskColor.withValues(alpha: isDark ? 0.35 : 0.4),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: PakarColors.violet.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'MR !${seg.iid}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: PakarColors.violet,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: riskColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  riskText,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: riskColor,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (seg.webUrl.isNotEmpty)
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _openGitlabUrl,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.open_in_new_rounded,
+                          size: 14,
+                          color: PakarColors.chartBlue,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          'GitLab',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: PakarColors.chartBlue,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            seg.title,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _MrMetaChip(
+                icon: Icons.merge_type_rounded,
+                text: '${seg.sourceBranch} → ${seg.targetBranch}',
+                color: PakarColors.chartBlue,
+              ),
+              _MrMetaChip(
+                icon: Icons.person_outline_rounded,
+                text: seg.author,
+                color: subtle,
+              ),
+              if (seg.filesChanged > 0)
+                _MrMetaChip(
+                  icon: Icons.description_outlined,
+                  text: '${seg.filesChanged} file',
+                  color: subtle,
+                ),
+              for (final mod in seg.modules.take(4))
+                _MrMetaChip(
+                  icon: Icons.extension_outlined,
+                  text: mod,
+                  color: PakarColors.emerald,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Divider(height: 1, color: Theme.of(context).dividerColor),
+          const SizedBox(height: 10),
+          if (canApprove && widget.roomId != null)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        _submitting ? null : () => _confirmAndRunAction('comment'),
+                    icon: const Icon(Icons.comment_outlined, size: 16),
+                    label: const Text('Komentar'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: seg.isHighRisk
+                          ? PakarColors.amber
+                          : PakarColors.emerald,
+                      foregroundColor:
+                          seg.isHighRisk ? Colors.black : Colors.white,
+                    ),
+                    onPressed:
+                        _submitting ? null : () => _confirmAndRunAction('merge'),
+                    icon: _submitting
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check_circle_outline_rounded, size: 17),
+                    label: Text(
+                      seg.isHighRisk
+                          ? 'Setujui Merge (Risiko Tinggi)'
+                          : 'Setujui & Merge',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Icon(Icons.lock_outline_rounded, size: 14, color: subtle),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Persetujuan merge MR GitLab khusus Manager MIS (Management Information System).',
+                    style: TextStyle(fontSize: 11.5, color: subtle),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MrMetaChip extends StatelessWidget {
+  const _MrMetaChip({
+    required this.icon,
+    required this.text,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

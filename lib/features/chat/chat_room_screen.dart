@@ -454,11 +454,25 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                   msg.senderUserId == user?.id;
                               return _MessageBubble(
                                 message: msg,
+                                roomId: _room.id,
                                 isMe: isMe,
                                 showAuthorHeader: _room.isGroup && !isMe,
                                 onReply: _room.canSend && !msg.isSystem
                                     ? () => setState(() => _replyTarget = msg)
                                     : null,
+                                onGitlabMrActionResult:
+                                    (userMsg, agentMsg, updatedRoom) {
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _room = updatedRoom;
+                                    _messages = [
+                                      ..._messages,
+                                      userMsg,
+                                      ?agentMsg,
+                                    ];
+                                  });
+                                  _scrollToBottom();
+                                },
                               );
                             },
                           ),
@@ -1024,15 +1038,23 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
+    required this.roomId,
     required this.isMe,
     required this.showAuthorHeader,
     this.onReply,
+    this.onGitlabMrActionResult,
   });
 
   final PakarMessage message;
+  final int roomId;
   final bool isMe;
   final bool showAuthorHeader;
   final VoidCallback? onReply;
+  final void Function(
+    PakarMessage userMsg,
+    PakarMessage? agentMsg,
+    PakarRoom room,
+  )? onGitlabMrActionResult;
 
   @override
   Widget build(BuildContext context) {
@@ -1134,6 +1156,8 @@ class _MessageBubble extends StatelessWidget {
               RichMessageView(
                 markdown: message.bodyMarkdown,
                 attachments: message.attachments,
+                roomId: roomId,
+                onGitlabMrActionResult: onGitlabMrActionResult,
               ),
               const SizedBox(height: 8),
               Row(

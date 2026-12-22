@@ -146,6 +146,39 @@ class UiGallerySegment extends RichSegment {
   final List<GalleryCardItem> items;
 }
 
+class UiGitlabMrSegment extends RichSegment {
+  const UiGitlabMrSegment({
+    required this.iid,
+    required this.title,
+    this.author = '-',
+    this.sourceBranch = '-',
+    this.targetBranch = 'development',
+    this.riskLevel = 'info',
+    this.filesChanged = 0,
+    this.modules = const [],
+    this.webUrl = '',
+    this.actionLabel = 'Notifikasi MR GitLab',
+    this.findingsCount = 0,
+  });
+
+  final int iid;
+  final String title;
+  final String author;
+  final String sourceBranch;
+  final String targetBranch;
+  final String riskLevel; // info | rendah | sedang | tinggi
+  final int filesChanged;
+  final List<String> modules;
+  final String webUrl;
+  final String actionLabel;
+  final int findingsCount;
+
+  bool get isHighRisk {
+    final r = riskLevel.toLowerCase();
+    return r == 'tinggi' || r == 'high';
+  }
+}
+
 class RichContentParser {
   static final RegExp _fencedRegex = RegExp(
     r'```([A-Za-z0-9_\-]*)\s*\n([\s\S]*?)```',
@@ -182,6 +215,9 @@ class RichContentParser {
       } else if (lang == 'ui-gallery' || lang == 'ui-cards') {
         final gallery = _parseGallery(body);
         if (gallery != null) segments.add(gallery);
+      } else if (lang == 'ui-gitlab-mr') {
+        final mr = _parseGitlabMr(body);
+        if (mr != null) segments.add(mr);
       } else if (lang != 'pakar-file' && lang != 'pakar-cron') {
         segments.add(CodeBlockSegment(language: lang, code: body));
       }
@@ -564,6 +600,36 @@ class RichContentParser {
       if (items.isNotEmpty) {
         return UiGallerySegment(title: title, items: items);
       }
+    } catch (_) {}
+    return null;
+  }
+
+  static UiGitlabMrSegment? _parseGitlabMr(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final iid = (decoded['iid'] as num?)?.toInt() ??
+          int.tryParse((decoded['iid'] ?? '').toString()) ??
+          0;
+      if (iid <= 0) return null;
+      final rawMods = decoded['modules'];
+      final mods = rawMods is List
+          ? rawMods.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+          : <String>[];
+      return UiGitlabMrSegment(
+        iid: iid,
+        title: (decoded['title'] ?? 'MR !$iid').toString(),
+        author: (decoded['author'] ?? '-').toString(),
+        sourceBranch: (decoded['source_branch'] ?? '-').toString(),
+        targetBranch: (decoded['target_branch'] ?? 'development').toString(),
+        riskLevel: (decoded['risk_level'] ?? 'info').toString(),
+        filesChanged: (decoded['files_changed'] as num?)?.toInt() ?? 0,
+        modules: mods,
+        webUrl: (decoded['web_url'] ?? '').toString(),
+        actionLabel:
+            (decoded['action_label'] ?? 'Notifikasi MR GitLab').toString(),
+        findingsCount: (decoded['findings_count'] as num?)?.toInt() ?? 0,
+      );
     } catch (_) {}
     return null;
   }

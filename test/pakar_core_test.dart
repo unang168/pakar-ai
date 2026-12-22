@@ -346,5 +346,56 @@ implementasi untuk MIS dan OPS
       expect(find.text('Unduh & Upgrade ke v2.0.0'), findsOneWidget);
       expect(find.text('Pembaruan wajib keamanan & fitur baru.'), findsOneWidget);
     });
+
+    testWidgets('UiGitlabMrCard shows merge CTA only for Manager MIS', (
+      tester,
+    ) async {
+      const md = '''
+```ui-gitlab-mr
+{"iid": 502, "title": "[IMP] Printout Batch Payment Request", "author": "frontment-stramm", "source_branch": "HEMA-280", "target_branch": "development", "risk_level": "tinggi", "files_changed": 5, "modules": ["hmj_printout_batch_payment"], "web_url": "https://gitlab.com/itba.stramm/odoo18hema/-/merge_requests/502"}
+```
+''';
+      final parsed = RichContentParser.parse(md);
+      final mrSeg = parsed.whereType<UiGitlabMrSegment>().single;
+      expect(mrSeg.iid, 502);
+      expect(mrSeg.isHighRisk, isTrue);
+
+      // Manager MIS sees Approve & Merge button
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: UiGitlabMrCard(
+                segment: mrSeg,
+                roomId: 34,
+                canApproveOverride: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('MR !502'), findsOneWidget);
+      expect(find.text('Setujui Merge (Risiko Tinggi)'), findsOneWidget);
+
+      // Non-Manager (Staff/SPV) sees read-only lock notice, NO merge button
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: UiGitlabMrCard(
+                segment: mrSeg,
+                roomId: 34,
+                canApproveOverride: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Setujui Merge (Risiko Tinggi)'), findsNothing);
+      expect(
+        find.textContaining('khusus Manager MIS'),
+        findsOneWidget,
+      );
+    });
   });
 }

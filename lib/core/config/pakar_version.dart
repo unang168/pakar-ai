@@ -3,6 +3,6 @@
 class PakarVersion {
   const PakarVersion._();
 
-  static const int code = 7;
-  static const String name = '1.2.2';
+  static const int code = 8;
+  static const String name = '1.3.0';
 }
