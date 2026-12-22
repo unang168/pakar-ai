@@ -18,8 +18,8 @@ class GeneralSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _GeneralSettingsScreenState extends ConsumerState<GeneralSettingsScreen> {
-  static const int currentVersionCode = 4;
-  static const String currentVersionName = '1.1.0';
+  static const int currentVersionCode = 5;
+  static const String currentVersionName = '1.2.0';
 
   bool _checkingUpdate = false;
 

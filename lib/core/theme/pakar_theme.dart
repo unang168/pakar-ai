@@ -1,25 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
 class PakarColors {
-  // Sleek dark palette inspired by modern AI chat apps (ChatGPT/Claude dark mode)
-  static const Color darkBg = Color(0xFF0A0A0D);
-  static const Color darkSurface = Color(0xFF141419);
-  static const Color darkCard = Color(0xFF1C1C23);
-  static const Color darkBorder = Color(0xFF2B2B36);
+  // Pure black canvas & sleek surfaces matching modern ChatGPT dark mode
+  static const Color darkBg = Color(0xFF000000);
+  static const Color darkSurface = Color(0xFF141418);
+  static const Color darkCard = Color(0xFF1C1C22);
+  static const Color darkBorder = Color(0xFF262630);
+  static const Color darkUserBubble = Color(0xFF0F2F3C);
   static const Color darkTextPrimary = Color(0xFFF3F4F6);
   static const Color darkTextSecondary = Color(0xFF9CA3AF);
 
   // Light palette
-  static const Color lightBg = Color(0xFFF7F8FA);
-  static const Color lightSurface = Color(0xFFFFFFFF);
+  static const Color lightBg = Color(0xFFFFFFFF);
+  static const Color lightSurface = Color(0xFFF8F9FB);
   static const Color lightCard = Color(0xFFF1F3F7);
-  static const Color lightBorder = Color(0xFFE2E5EC);
+  static const Color lightBorder = Color(0xFFE4E7EE);
+  static const Color lightUserBubble = Color(0xFFE6F1FA);
   static const Color lightTextPrimary = Color(0xFF111827);
   static const Color lightTextSecondary = Color(0xFF6B7280);
 
-  // Brand & Semantic Accents
-  static const Color accent = Color(0xFF3B82F6);
+  // Brand & Chart Accents
+  static const Color accent = Color(0xFF4A8FE7);
   static const Color accentSoft = Color(0xFF1D4ED8);
+  static const Color chartBlue = Color(0xFF5B9BF8);
+  static const Color chartGreen = Color(0xFF14B88A);
   static const Color emerald = Color(0xFF10B981);
   static const Color amber = Color(0xFFF59E0B);
   static const Color rose = Color(0xFFEF4444);

@@ -31,7 +31,7 @@ class KvItem {
 
   final String label;
   final String value;
-  final String? badge; // good | warn | bad | info
+  final String? badge;
   final bool highlight;
 }
 
@@ -70,7 +70,7 @@ class KpiItem {
   final String title;
   final String value;
   final String? delta;
-  final String status; // good | warn | bad | neutral
+  final String status;
   final String? subtitle;
 }
 
@@ -86,9 +86,64 @@ class UiAlertSegment extends RichSegment {
     this.title = '',
     required this.message,
   });
-  final String level; // info | success | warning | error
+  final String level;
   final String title;
   final String message;
+}
+
+class ChartBarItem {
+  const ChartBarItem({
+    required this.label,
+    required this.value,
+    required this.display,
+    this.highlight = false,
+    this.colorHex,
+  });
+
+  final String label;
+  final double value;
+  final String display;
+  final bool highlight;
+  final String? colorHex;
+}
+
+class ChartSection {
+  const ChartSection({
+    this.title = '',
+    this.subtitle = '',
+    required this.items,
+    this.maxValue,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<ChartBarItem> items;
+  final double? maxValue;
+}
+
+class UiChartSegment extends RichSegment {
+  const UiChartSegment({required this.sections});
+  final List<ChartSection> sections;
+}
+
+class GalleryCardItem {
+  const GalleryCardItem({
+    required this.title,
+    this.subtitle = '',
+    this.imageUrl = '',
+    this.badge = '',
+  });
+
+  final String title;
+  final String subtitle;
+  final String imageUrl;
+  final String badge;
+}
+
+class UiGallerySegment extends RichSegment {
+  const UiGallerySegment({this.title = '', required this.items});
+  final String title;
+  final List<GalleryCardItem> items;
 }
 
 class RichContentParser {
@@ -121,7 +176,13 @@ class RichContentParser {
         segments.add(_parseKpi(body));
       } else if (lang == 'ui-alert') {
         segments.add(_parseAlert(body));
-      } else if (lang != 'pakar-file') {
+      } else if (lang == 'ui-chart') {
+        final chart = _parseChart(body);
+        if (chart != null) segments.add(chart);
+      } else if (lang == 'ui-gallery' || lang == 'ui-cards') {
+        final gallery = _parseGallery(body);
+        if (gallery != null) segments.add(gallery);
+      } else if (lang != 'pakar-file' && lang != 'pakar-cron') {
         segments.add(CodeBlockSegment(language: lang, code: body));
       }
       cursor = match.end;
@@ -148,6 +209,7 @@ class RichContentParser {
     }
 
     while (i < lines.length) {
+      // Case 1: Standard GFM Markdown table with | --- | --- | divider
       if (i + 1 < lines.length &&
           lines[i].contains('|') &&
           _tableDividerRegex.hasMatch(lines[i + 1])) {
@@ -158,22 +220,99 @@ class RichContentParser {
         while (i < lines.length &&
             lines[i].trim().isNotEmpty &&
             lines[i].contains('|')) {
-          final cells = _splitTableRow(lines[i]);
-          while (cells.length < headers.length) {
-            cells.add('');
-          }
-          rows.add(cells.take(headers.length).toList());
+          rows.add(_normalizeRow(_splitTableRow(lines[i]), headers.length));
           i++;
         }
         if (headers.isNotEmpty) {
           out.add(TableSegment(headers: headers, rows: rows));
         }
-      } else {
-        textBuffer.add(lines[i]);
-        i++;
+        continue;
       }
+
+      // Case 2: Dividerless pipe table emitted by Hermes (e.g. "No. | Task | Deadline\n1 | ... | ...")
+      final dividerless = _tryParseDividerlessPipeTable(lines, i);
+      if (dividerless != null) {
+        flushText();
+        out.add(dividerless.segment);
+        i = dividerless.nextIndex;
+        continue;
+      }
+
+      textBuffer.add(lines[i]);
+      i++;
     }
     flushText();
+  }
+
+  /// Detects Hermes-style pipe tables without a `|---|---|` separator row
+  /// (including wrapped continuation lines inside the last cell).
+  static ({TableSegment segment, int nextIndex})? _tryParseDividerlessPipeTable(
+    List<String> lines,
+    int startIdx,
+  ) {
+    final firstLine = lines[startIdx].trim();
+    if (!_looksLikePipeRow(firstLine)) return null;
+
+    final headerCells = _splitTableRow(firstLine);
+    if (headerCells.length < 2) return null;
+
+    final rows = <List<String>>[];
+    var idx = startIdx + 1;
+    var pipeRowsSeen = 0;
+
+    while (idx < lines.length) {
+      final raw = lines[idx].trim();
+      if (raw.isEmpty) break;
+      if (_looksLikePipeRow(raw)) {
+        final cells = _splitTableRow(raw);
+        // Column count must stay close to header count to avoid false positives
+        if (cells.length >= 2 && (cells.length - headerCells.length).abs() <= 1) {
+          rows.add(_normalizeRow(cells, headerCells.length));
+          pipeRowsSeen++;
+          idx++;
+          continue;
+        }
+        break;
+      }
+      // Continuation line of a wrapped pipe row (not a heading/bullet/blank)
+      if (rows.isNotEmpty &&
+          !raw.startsWith('#') &&
+          !raw.startsWith('- ') &&
+          !raw.startsWith('* ') &&
+          !raw.startsWith('•') &&
+          !raw.endsWith(':')) {
+        final lastRow = rows.last;
+        lastRow[lastRow.length - 1] = '${lastRow.last} $raw'.trim();
+        idx++;
+        continue;
+      }
+      break;
+    }
+
+    // Require at least 2 data rows so single prose sentences with '|' never turn into a table
+    if (pipeRowsSeen < 2) return null;
+    return (
+      segment: TableSegment(headers: headerCells, rows: rows),
+      nextIndex: idx,
+    );
+  }
+
+  static bool _looksLikePipeRow(String line) {
+    if (line.isEmpty || !line.contains('|')) return false;
+    final pipeCount = '|'.allMatches(line).length;
+    return pipeCount >= 2;
+  }
+
+  static List<String> _normalizeRow(List<String> cells, int width) {
+    final copy = List<String>.from(cells);
+    if (copy.length > width) {
+      final mergedTail = copy.sublist(width - 1).join(' | ');
+      return [...copy.sublist(0, width - 1), mergedTail];
+    }
+    while (copy.length < width) {
+      copy.add('');
+    }
+    return copy;
   }
 
   static List<String> _splitTableRow(String line) {
@@ -224,7 +363,6 @@ class RichContentParser {
       }
     } catch (_) {}
 
-    // Fallback: Key: Value lines
     final fallback = <KvItem>[];
     for (final line in body.split('\n')) {
       final t = line.trim();
@@ -263,7 +401,8 @@ class RichContentParser {
             ),
           );
         }
-        if (decoded['columns'] is List && (decoded['columns'] as List).length >= 2) {
+        if (decoded['columns'] is List &&
+            (decoded['columns'] as List).length >= 2) {
           final cols = decoded['columns'] as List;
           final c0 = cols[0] as Map;
           final c1 = cols[1] as Map;
@@ -296,7 +435,8 @@ class RichContentParser {
         rawItems = decoded;
       } else if (decoded is Map<String, dynamic>) {
         title = (decoded['title'] ?? '').toString();
-        rawItems = decoded['items'] is List ? decoded['items'] as List : [decoded];
+        rawItems =
+            decoded['items'] is List ? decoded['items'] as List : [decoded];
       }
       final items = rawItems.whereType<Map>().map((m) {
         return KpiItem(
@@ -327,5 +467,104 @@ class RichContentParser {
       }
     } catch (_) {}
     return UiAlertSegment(message: body);
+  }
+
+  static List<ChartBarItem> _parseChartItems(dynamic rawList) {
+    if (rawList is! List) return const [];
+    final out = <ChartBarItem>[];
+    for (final entry in rawList) {
+      if (entry is! Map) continue;
+      final numVal = entry['value'] is num
+          ? (entry['value'] as num).toDouble()
+          : (double.tryParse(
+                  (entry['value'] ?? '0').toString().replaceAll(',', '.'),
+                ) ??
+                0.0);
+      final display = (entry['display'] ?? entry['formatted'] ?? entry['value'] ?? '')
+          .toString();
+      out.add(
+        ChartBarItem(
+          label: (entry['label'] ?? entry['name'] ?? '').toString(),
+          value: numVal,
+          display: display,
+          highlight: entry['highlight'] == true,
+          colorHex: entry['color']?.toString(),
+        ),
+      );
+    }
+    return out;
+  }
+
+  static UiChartSegment? _parseChart(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['sections'] is List) {
+          final secs = <ChartSection>[];
+          for (final s in decoded['sections'] as List) {
+            if (s is! Map) continue;
+            final items = _parseChartItems(s['items'] ?? s['data']);
+            if (items.isEmpty) continue;
+            secs.add(
+              ChartSection(
+                title: (s['title'] ?? '').toString(),
+                subtitle: (s['subtitle'] ?? s['unit'] ?? '').toString(),
+                items: items,
+                maxValue: (s['max'] as num?)?.toDouble(),
+              ),
+            );
+          }
+          if (secs.isNotEmpty) return UiChartSegment(sections: secs);
+        }
+        final items = _parseChartItems(decoded['items'] ?? decoded['data']);
+        if (items.isNotEmpty) {
+          return UiChartSegment(
+            sections: [
+              ChartSection(
+                title: (decoded['title'] ?? '').toString(),
+                subtitle: (decoded['subtitle'] ?? decoded['unit'] ?? '').toString(),
+                items: items,
+                maxValue: (decoded['max'] as num?)?.toDouble(),
+              ),
+            ],
+          );
+        }
+      } else if (decoded is List) {
+        final items = _parseChartItems(decoded);
+        if (items.isNotEmpty) {
+          return UiChartSegment(sections: [ChartSection(items: items)]);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static UiGallerySegment? _parseGallery(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      var title = '';
+      List<dynamic> rawItems = const [];
+      if (decoded is List) {
+        rawItems = decoded;
+      } else if (decoded is Map<String, dynamic>) {
+        title = (decoded['title'] ?? '').toString();
+        rawItems = decoded['items'] is List
+            ? decoded['items'] as List
+            : (decoded['cards'] is List ? decoded['cards'] as List : const []);
+      }
+      final items = rawItems.whereType<Map>().map((m) {
+        return GalleryCardItem(
+          title: (m['title'] ?? m['name'] ?? '').toString(),
+          subtitle: (m['subtitle'] ?? m['description'] ?? m['caption'] ?? '')
+              .toString(),
+          imageUrl: (m['image_url'] ?? m['image'] ?? m['url'] ?? '').toString(),
+          badge: (m['badge'] ?? '').toString(),
+        );
+      }).toList();
+      if (items.isNotEmpty) {
+        return UiGallerySegment(title: title, items: items);
+      }
+    } catch (_) {}
+    return null;
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -10,6 +11,7 @@ import 'package:intl/intl.dart';
 import '../../core/models/pakar_models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/pakar_theme.dart';
+import '../cron/cron_schedule_screen.dart';
 import '../rich_content/rich_message_view.dart';
 import 'private_request_sheet.dart';
 
@@ -41,6 +43,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   Timer? _countdownTimer;
   int _approveHours = 24;
   bool _decidingRequest = false;
+  bool _showScrollToBottom = false;
 
   @override
   void initState() {
@@ -50,6 +53,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     if (widget.initialPrompt != null && widget.initialPrompt!.isNotEmpty) {
       _inputCtrl.text = widget.initialPrompt!;
     }
+    _scrollCtrl.addListener(_onScrollChanged);
     Future.microtask(() {
       ref.read(notificationServiceProvider).setActiveRoom(_room.id);
       ref.read(roomsProvider.notifier).markRoomReadLocally(_room.id);
@@ -64,11 +68,22 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     });
   }
 
+  void _onScrollChanged() {
+    if (!_scrollCtrl.hasClients) return;
+    final distFromBottom =
+        _scrollCtrl.position.maxScrollExtent - _scrollCtrl.position.pixels;
+    final shouldShow = distFromBottom > 180;
+    if (shouldShow != _showScrollToBottom && mounted) {
+      setState(() => _showScrollToBottom = shouldShow);
+    }
+  }
+
   @override
   void dispose() {
     ref.read(notificationServiceProvider).setActiveRoom(null);
     _pollTimer?.cancel();
     _countdownTimer?.cancel();
+    _scrollCtrl.removeListener(_onScrollChanged);
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -392,6 +407,18 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (_room.isGroup || (user?.canApprovePrivate ?? false))
+            IconButton(
+              tooltip: 'Jadwal Otomatis (Cron)',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => CronScheduleScreen(initialRoom: _room),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.schedule_rounded, size: 20),
+            ),
           if (_room.isPrivate &&
               _room.state == 'active' &&
               (user?.canApprovePrivate ?? false))
@@ -411,28 +438,67 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         children: [
           if (_room.isPrivate) _buildPrivateStatusBanner(context),
           Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _messages.isEmpty
-                    ? _buildEmptyGreeting(context, user)
-                    : ListView.builder(
-                        controller: _scrollCtrl,
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
-                        itemCount: _messages.length,
-                        itemBuilder: (context, index) {
-                          final msg = _messages[index];
-                          final isMe = msg.senderType == 'user' &&
-                              msg.senderUserId == user?.id;
-                          return _MessageBubble(
-                            message: msg,
-                            isMe: isMe,
-                            showAuthorHeader: _room.isGroup && !isMe,
-                            onReply: _room.canSend && !msg.isSystem
-                                ? () => setState(() => _replyTarget = msg)
-                                : null,
-                          );
-                        },
+            child: Stack(
+              children: [
+                _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _messages.isEmpty
+                        ? _buildEmptyGreeting(context, user)
+                        : ListView.builder(
+                            controller: _scrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                            itemCount: _messages.length,
+                            itemBuilder: (context, index) {
+                              final msg = _messages[index];
+                              final isMe = msg.senderType == 'user' &&
+                                  msg.senderUserId == user?.id;
+                              return _MessageBubble(
+                                message: msg,
+                                isMe: isMe,
+                                showAuthorHeader: _room.isGroup && !isMe,
+                                onReply: _room.canSend && !msg.isSystem
+                                    ? () => setState(() => _replyTarget = msg)
+                                    : null,
+                              );
+                            },
+                          ),
+                if (_showScrollToBottom && !_loading && _messages.isNotEmpty)
+                  Positioned(
+                    bottom: 12,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Material(
+                        color: isDark
+                            ? const Color(0xFF26262E)
+                            : Colors.white,
+                        elevation: 4,
+                        shape: CircleBorder(
+                          side: BorderSide(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.14)
+                                : PakarColors.lightBorder,
+                          ),
+                        ),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: _scrollToBottom,
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.arrow_downward_rounded,
+                              size: 19,
+                              color: isDark
+                                  ? Colors.white
+                                  : PakarColors.lightTextPrimary,
+                            ),
+                          ),
+                        ),
                       ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           _buildBottomComposer(context, agentTag),
         ],
@@ -798,11 +864,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-        decoration: BoxDecoration(
-          color: isDark ? PakarColors.darkBg : PakarColors.lightBg,
-          border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
-        ),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        color: isDark ? PakarColors.darkBg : PakarColors.lightBg,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -995,108 +1058,169 @@ class _MessageBubble extends StatelessWidget {
 
     if (message.isAgent) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.only(top: 10, bottom: 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(6),
                   child: Image.asset(
                     'assets/images/pakar_icon.png',
-                    width: 24,
-                    height: 24,
+                    width: 20,
+                    height: 20,
                     fit: BoxFit.cover,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
                   message.senderName.isEmpty ? 'PAKAR Agent' : message.senderName,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  timeStr,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
                     color: isDark
                         ? PakarColors.darkTextSecondary
                         : PakarColors.lightTextSecondary,
                   ),
                 ),
-                const Spacer(),
-                if (onReply != null)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Balas',
-                    icon: const Icon(Icons.reply_rounded, size: 16),
-                    onPressed: onReply,
+                if (timeStr.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    timeStr,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark
+                          ? PakarColors.darkTextSecondary.withValues(alpha: 0.7)
+                          : PakarColors.lightTextSecondary.withValues(alpha: 0.7),
+                    ),
                   ),
+                ],
               ],
             ),
-            const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark ? PakarColors.darkSurface : Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Theme.of(context).dividerColor),
-              ),
-              child: message.isProcessing
-                  ? Row(
-                      children: [
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            message.statusDetail.isNotEmpty
-                                ? message.statusDetail
-                                : 'Agent Hermes sedang menganalisis...',
-                            style: const TextStyle(
-                              fontStyle: FontStyle.italic,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : RichMessageView(
-                      markdown: message.bodyMarkdown,
-                      attachments: message.attachments,
+            const SizedBox(height: 8),
+            // Full-bleed ChatGPT-style response directly on canvas (no rigid Telegram box)
+            if (message.isProcessing)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: isDark ? PakarColors.darkSurface : PakarColors.lightCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Theme.of(context).dividerColor),
+                ),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-            ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        message.statusDetail.isNotEmpty
+                            ? message.statusDetail
+                            : 'Agent Hermes sedang menganalisis...',
+                        style: const TextStyle(
+                          fontStyle: FontStyle.italic,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              RichMessageView(
+                markdown: message.bodyMarkdown,
+                attachments: message.attachments,
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      Clipboard.setData(
+                        ClipboardData(text: message.bodyMarkdown),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Jawaban AI disalin.'),
+                          duration: Duration(seconds: 1),
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Icon(
+                        Icons.copy_rounded,
+                        size: 15.5,
+                        color: isDark
+                            ? PakarColors.darkTextSecondary
+                            : PakarColors.lightTextSecondary,
+                      ),
+                    ),
+                  ),
+                  if (onReply != null) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onReply,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Icon(
+                          Icons.reply_rounded,
+                          size: 16,
+                          color: isDark
+                              ? PakarColors.darkTextSecondary
+                              : PakarColors.lightTextSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ],
         ),
       );
     }
 
-    // Human message bubble
+    // Human message bubble (ChatGPT sleek dark teal-slate pill for self)
+    final selfBubbleColor =
+        isDark ? PakarColors.darkUserBubble : PakarColors.lightUserBubble;
+    final selfSubtleText =
+        isDark ? Colors.white70 : PakarColors.lightTextSecondary;
+
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         onLongPress: onReply,
         child: Container(
           constraints: BoxConstraints(
-            maxWidth: MediaQuery.of(context).size.width * 0.82,
+            maxWidth: MediaQuery.of(context).size.width * 0.80,
           ),
-          margin: const EdgeInsets.symmetric(vertical: 5),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
           decoration: BoxDecoration(
             color: isMe
-                ? PakarColors.accentSoft
-                : (isDark ? PakarColors.darkCard : Colors.white),
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(16),
-              topRight: const Radius.circular(16),
-              bottomLeft: Radius.circular(isMe ? 16 : 4),
-              bottomRight: Radius.circular(isMe ? 4 : 16),
-            ),
+                ? selfBubbleColor
+                : (isDark ? PakarColors.darkSurface : PakarColors.lightCard),
+            borderRadius: isMe
+                ? BorderRadius.circular(20)
+                : const BorderRadius.only(
+                    topLeft: Radius.circular(18),
+                    topRight: Radius.circular(18),
+                    bottomLeft: Radius.circular(5),
+                    bottomRight: Radius.circular(18),
+                  ),
             border: isMe
                 ? null
                 : Border.all(color: Theme.of(context).dividerColor),
@@ -1140,10 +1264,15 @@ class _MessageBubble extends StatelessWidget {
                   margin: const EdgeInsets.only(bottom: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: isMe ? 0.2 : 0.08),
+                    color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
                     borderRadius: BorderRadius.circular(8),
-                    border: const Border(
-                      left: BorderSide(color: Colors.white70, width: 2.5),
+                    border: Border(
+                      left: BorderSide(
+                        color: isMe && isDark
+                            ? Colors.white70
+                            : PakarColors.accent,
+                        width: 2.5,
+                      ),
                     ),
                   ),
                   child: Column(
@@ -1154,7 +1283,9 @@ class _MessageBubble extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: isMe ? Colors.white : PakarColors.accent,
+                          color: isMe && isDark
+                              ? Colors.white
+                              : PakarColors.accent,
                         ),
                       ),
                       Text(
@@ -1163,7 +1294,7 @@ class _MessageBubble extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: isMe ? Colors.white70 : null,
+                          color: isMe ? selfSubtleText : null,
                         ),
                       ),
                     ],
@@ -1182,7 +1313,7 @@ class _MessageBubble extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10.5,
                     color: isMe
-                        ? Colors.white70
+                        ? selfSubtleText
                         : (isDark
                             ? PakarColors.darkTextSecondary
                             : PakarColors.lightTextSecondary),

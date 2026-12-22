@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/pakar_theme.dart';
+import '../cron/cron_schedule_screen.dart';
 import '../settings/general_settings_screen.dart';
 import '../settings/technical_settings_screen.dart';
 
@@ -105,6 +106,22 @@ class PakarDrawer extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
+                  ListTile(
+                    leading: const Icon(
+                      Icons.schedule_rounded,
+                      color: PakarColors.chartBlue,
+                    ),
+                    title: const Text('Jadwal & Pengingat (Cron)'),
+                    subtitle: const Text('Notifikasi otomatis & sinkron Hermes'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const CronScheduleScreen(),
+                        ),
+                      );
+                    },
+                  ),
                   ListTile(
                     leading: const Icon(Icons.tune_rounded),
                     title: const Text('Settingan Umum'),

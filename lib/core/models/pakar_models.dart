@@ -596,3 +596,74 @@ class ApprovalsSummary {
     );
   }
 }
+
+class PakarScheduledJob {
+  const PakarScheduledJob({
+    required this.id,
+    required this.source,
+    required this.name,
+    required this.roomId,
+    this.roomName = '',
+    this.roomType = 'department_group',
+    this.departmentName = '',
+    this.agentName = '',
+    this.ownerUserId,
+    this.ownerName = '',
+    this.prompt = '',
+    required this.cronExpression,
+    this.scheduleLabel = '',
+    this.nextRunAt,
+    this.lastRunAt,
+    this.lastStatus = 'never',
+    this.runCount = 0,
+    this.active = true,
+  });
+
+  final int id;
+  final String source; // pakar | hermes_native
+  final String name;
+  final int roomId;
+  final String roomName;
+  final String roomType;
+  final String departmentName;
+  final String agentName;
+  final int? ownerUserId;
+  final String ownerName;
+  final String prompt;
+  final String cronExpression;
+  final String scheduleLabel;
+  final DateTime? nextRunAt;
+  final DateTime? lastRunAt;
+  final String lastStatus;
+  final int runCount;
+  final bool active;
+
+  bool get isNativeHermes => source == 'hermes_native';
+
+  factory PakarScheduledJob.fromJson(Map<String, dynamic> json) {
+    return PakarScheduledJob(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      source: (json['source'] ?? 'pakar').toString(),
+      name: (json['name'] ?? '').toString(),
+      roomId: (json['room_id'] as num?)?.toInt() ?? 0,
+      roomName: (json['room_name'] ?? '').toString(),
+      roomType: (json['room_type'] ?? 'department_group').toString(),
+      departmentName: (json['department_name'] ?? '').toString(),
+      agentName: (json['agent_name'] ?? '').toString(),
+      ownerUserId: (json['owner_user_id'] as num?)?.toInt(),
+      ownerName: (json['owner_name'] ?? '').toString(),
+      prompt: (json['prompt'] ?? '').toString(),
+      cronExpression: (json['cron_expression'] ?? '').toString(),
+      scheduleLabel: (json['schedule_label'] ?? '').toString(),
+      nextRunAt: json['next_run_at'] != null
+          ? DateTime.tryParse(json['next_run_at'].toString())?.toLocal()
+          : null,
+      lastRunAt: json['last_run_at'] != null
+          ? DateTime.tryParse(json['last_run_at'].toString())?.toLocal()
+          : null,
+      lastStatus: (json['last_status'] ?? 'never').toString(),
+      runCount: (json['run_count'] as num?)?.toInt() ?? 0,
+      active: json['active'] != false,
+    );
+  }
+}

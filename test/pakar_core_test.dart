@@ -68,6 +68,86 @@ Berikut performa bulan ini:
       expect(alerts.length, 1);
       expect(alerts.first.level, 'warning');
     });
+
+    test('parses Hermes dividerless pipe tables, ui-chart, and ui-gallery', () {
+      const sample = '''
+P-Task 2026 — total 2 Priority Task.
+
+No. | Priority Task | Prioritas | Deadline/Target | Definisi Tuntas
+1 | AI Agent per Department | H1 | Agustus–Oktober 2026 | Riset teknologi AI Agent
+implementasi untuk MIS dan OPS
+2 | Dashboard Monitoring | H2 | Oktober 2026 | Monitoring SO to Delivery
+
+```ui-chart
+{
+  "sections": [
+    {
+      "title": "Kapasitas baterai",
+      "subtitle": "Dalam kWh",
+      "items": [
+        {"label": "Chery Q", "value": 42.7, "display": "42.7 kWh"},
+        {"label": "Omoda O4", "value": 67, "display": "67 kWh", "highlight": true}
+      ]
+    },
+    {
+      "title": "Tenaga motor listrik",
+      "items": [
+        {"label": "Chery Q", "value": 122, "display": "122 PS"},
+        {"label": "Omoda O4", "value": 218, "display": "218 PS", "highlight": true}
+      ]
+    }
+  ]
+}
+```
+
+```ui-gallery
+{
+  "title": "Perbandingan desain",
+  "items": [
+    {"title": "Chery Q", "subtitle": "Compact, modern", "image_url": "https://example.com/1.jpg"},
+    {"title": "Jaecoo J5", "subtitle": "Premium, elegan", "image_url": "https://example.com/2.jpg"},
+    {"title": "Omoda O4", "subtitle": "Futuristik, sporty", "image_url": "https://example.com/3.jpg"},
+    {"title": "Geely EX2", "subtitle": "Minimalis, urban", "image_url": "https://example.com/4.jpg"}
+  ]
+}
+```
+
+```pakar-cron
+{"name": "Cek TDL", "cron_expr": "0 8 * * 1-5", "prompt": "Cek TDL pagi"}
+```
+''';
+
+      final segments = RichContentParser.parse(sample);
+      final tables = segments.whereType<TableSegment>().toList();
+      expect(tables.length, 1);
+      expect(tables.first.headers.length, 5);
+      expect(tables.first.headers.first, 'No.');
+      expect(tables.first.rows.length, 2);
+      expect(tables.first.rows.first[1], 'AI Agent per Department');
+      expect(
+        tables.first.rows.first[4],
+        contains('implementasi untuk MIS dan OPS'),
+      );
+
+      final charts = segments.whereType<UiChartSegment>().toList();
+      expect(charts.length, 1);
+      expect(charts.first.sections.length, 2);
+      expect(charts.first.sections.first.title, 'Kapasitas baterai');
+      expect(charts.first.sections.first.items.last.highlight, isTrue);
+
+      final galleries = segments.whereType<UiGallerySegment>().toList();
+      expect(galleries.length, 1);
+      expect(galleries.first.items.length, 4);
+      expect(galleries.first.items.first.title, 'Chery Q');
+
+      // pakar-cron directives must be stripped from chat UI
+      expect(
+        segments
+            .whereType<CodeBlockSegment>()
+            .where((c) => c.language == 'pakar-cron'),
+        isEmpty,
+      );
+    });
   });
 
   group('TableExporter', () {
@@ -177,6 +257,14 @@ Berikut performa bulan ini:
 ```ui-kpi
 [{"title": "Total", "value": "5", "delta": "+2", "status": "good"}]
 ```
+
+```ui-chart
+{"title": "Perbandingan Harga", "subtitle": "Dalam juta", "items": [{"label": "Unit A", "value": 269.9, "display": "269,9 juta"}, {"label": "Unit B", "value": 359.9, "display": "359,9 juta", "highlight": true}]}
+```
+
+```ui-gallery
+{"title": "Katalog 2x2", "items": [{"title": "Card 1", "subtitle": "Ringkas"}, {"title": "Card 2", "subtitle": "Elegan"}]}
+```
 ''';
       await tester.pumpWidget(
         const MaterialApp(
@@ -187,10 +275,14 @@ Berikut performa bulan ini:
           ),
         ),
       );
-      expect(find.text('Tabel (1 baris × 2 kolom)'), findsOneWidget);
+      expect(find.text('Tabel • 1 baris'), findsOneWidget);
       expect(find.text('Ringkasan Aset'), findsOneWidget);
       expect(find.text('Jakarta'), findsOneWidget);
       expect(find.text('Laptop'), findsOneWidget);
+      expect(find.text('Perbandingan Harga'), findsOneWidget);
+      expect(find.text('359,9 juta'), findsOneWidget);
+      expect(find.text('Katalog 2x2'), findsOneWidget);
+      expect(find.text('Card 1'), findsOneWidget);
     });
 
     testWidgets('TechnicalSettingsScreen starts locked behind IT passcode gate', (

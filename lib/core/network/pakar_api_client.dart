@@ -178,7 +178,7 @@ class PakarApiClient {
       'phone': phone,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.1.0',
+      'app_version': '1.2.0',
       'fcm_token': fcmToken,
     });
     return (
@@ -197,7 +197,7 @@ class PakarApiClient {
       'password': password,
       'platform': Platform.isAndroid ? 'android' : 'ios',
       'device_name': Platform.operatingSystem,
-      'app_version': '1.1.0',
+      'app_version': '1.2.0',
       'fcm_token': fcmToken,
     });
     return (
@@ -227,7 +227,7 @@ class PakarApiClient {
   Future<void> syncFcmToken(String fcmToken) async {
     await _request('POST', '/devices/fcm-token', data: {
       'fcm_token': fcmToken,
-      'app_version': '1.1.0',
+      'app_version': '1.2.0',
     });
   }
 
@@ -490,5 +490,60 @@ class PakarApiClient {
       'reason': reason,
     });
     return PakarRoom.fromJson(res['room'] as Map<String, dynamic>);
+  }
+
+  // ------------------------------------------------------------------
+  // Scheduled Notification Jobs (Cron)
+  // ------------------------------------------------------------------
+  Future<
+      ({
+        bool canCreatePrivateCron,
+        List<PakarScheduledJob> jobs,
+        List<PakarScheduledJob> hermesNativeJobs,
+      })> fetchCrons({int? roomId}) async {
+    final res = await _request(
+      'GET',
+      '/crons',
+      query: roomId != null ? {'room_id': roomId} : null,
+    );
+    return (
+      canCreatePrivateCron: res['can_create_private_cron'] == true,
+      jobs: (res['jobs'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(PakarScheduledJob.fromJson)
+          .toList(),
+      hermesNativeJobs: (res['hermes_native_jobs'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(PakarScheduledJob.fromJson)
+          .toList(),
+    );
+  }
+
+  Future<PakarScheduledJob> createCron({
+    required int roomId,
+    required String name,
+    required String prompt,
+    required String cronExpression,
+  }) async {
+    final res = await _request('POST', '/crons', data: {
+      'room_id': roomId,
+      'name': name,
+      'prompt': prompt,
+      'cron_expression': cronExpression,
+    });
+    return PakarScheduledJob.fromJson(res['job'] as Map<String, dynamic>);
+  }
+
+  Future<PakarScheduledJob> toggleCron(int jobId) async {
+    final res = await _request('POST', '/crons/$jobId/toggle');
+    return PakarScheduledJob.fromJson(res['job'] as Map<String, dynamic>);
+  }
+
+  Future<void> runCronNow(int jobId) async {
+    await _request('POST', '/crons/$jobId/run-now');
+  }
+
+  Future<void> deleteCron(int jobId) async {
+    await _request('POST', '/crons/$jobId/delete');
   }
 }
