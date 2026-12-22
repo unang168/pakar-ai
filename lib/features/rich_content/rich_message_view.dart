@@ -188,38 +188,19 @@ class _MarkdownProse extends StatelessWidget {
         );
       } else if (RegExp(r'^\s*\d+\.\s+').hasMatch(line)) {
         final match = RegExp(r'^(\s*\d+\.)\s+(.*)$').firstMatch(line)!;
-        final headingLike = match.group(2)!.length < 64 &&
-            !match.group(2)!.contains(':') &&
-            !match.group(2)!.endsWith('.');
         widgets.add(
           Padding(
-            padding: EdgeInsets.only(
-              left: headingLike ? 0 : 2,
-              top: headingLike ? 10 : 0,
-              bottom: 5,
-            ),
+            padding: const EdgeInsets.only(left: 2, top: 3, bottom: 4),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   '${match.group(1)!.trim()} ',
-                  style: baseStyle?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    fontSize: headingLike ? 17 : baseStyle.fontSize,
-                  ),
+                  style: baseStyle?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 Expanded(
                   child: SelectableText.rich(
-                    _parseInline(
-                      match.group(2)!,
-                      headingLike
-                          ? baseStyle?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 17,
-                            )
-                          : baseStyle,
-                      isDark,
-                    ),
+                    _parseInline(match.group(2)!, baseStyle, isDark),
                   ),
                 ),
               ],

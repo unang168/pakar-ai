@@ -43,10 +43,33 @@ class PakarNotificationService {
   bool _fcmActive = false;
   String? _fcmToken;
   int? _activeRoomId;
-  void Function(Map<String, dynamic> data)? onNotificationTap;
+  void Function(Map<String, dynamic> data)? _onNotificationTap;
+  Map<String, dynamic>? _pendingTapPayload;
 
   bool get isFcmActive => _fcmActive;
   String? get fcmToken => _fcmToken;
+  int? get activeRoomId => _activeRoomId;
+
+  void setOnNotificationTap(void Function(Map<String, dynamic> data)? handler) {
+    _onNotificationTap = handler;
+    if (handler != null && _pendingTapPayload != null) {
+      final pending = _pendingTapPayload!;
+      _pendingTapPayload = null;
+      handler(pending);
+    }
+  }
+
+  void dispatchNotificationTap(Map<String, dynamic> data) => _dispatchTap(data);
+
+  void _dispatchTap(Map<String, dynamic> data) {
+    if (data.isEmpty) return;
+    final handler = _onNotificationTap;
+    if (handler != null) {
+      handler(data);
+    } else {
+      _pendingTapPayload = Map<String, dynamic>.from(data);
+    }
+  }
 
   void setActiveRoom(int? roomId) {
     _activeRoomId = roomId;
@@ -58,7 +81,7 @@ class PakarNotificationService {
   Future<void> initializeLocalOnly({
     void Function(Map<String, dynamic> data)? onTap,
   }) async {
-    if (onTap != null) onNotificationTap = onTap;
+    if (onTap != null) setOnNotificationTap(onTap);
     if (_localInitialized) return;
     try {
       const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -70,12 +93,26 @@ class PakarNotificationService {
             try {
               final map = jsonDecode(resp.payload!);
               if (map is Map<String, dynamic>) {
-                onNotificationTap?.call(map);
+                _dispatchTap(map);
               }
             } catch (_) {}
           }
         },
       );
+
+      // Capture cold-start tap when the app was launched from a local notification
+      final launchDetails = await _local.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp == true) {
+        final payload = launchDetails?.notificationResponse?.payload;
+        if (payload != null && payload.isNotEmpty) {
+          try {
+            final map = jsonDecode(payload);
+            if (map is Map<String, dynamic>) {
+              _dispatchTap(map);
+            }
+          } catch (_) {}
+        }
+      }
 
       final androidImpl = _local.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
@@ -124,12 +161,12 @@ class PakarNotificationService {
       });
 
       FirebaseMessaging.onMessageOpenedApp.listen((remote) {
-        onNotificationTap?.call(remote.data);
+        _dispatchTap(Map<String, dynamic>.from(remote.data));
       });
 
       final initialMsg = await messaging.getInitialMessage();
       if (initialMsg != null) {
-        onNotificationTap?.call(initialMsg.data);
+        _dispatchTap(Map<String, dynamic>.from(initialMsg.data));
       }
     } catch (_) {
       _fcmActive = false;
@@ -218,9 +255,18 @@ class PakarNotificationService {
         msgList.removeRange(0, msgList.length - 8);
       }
 
+      final effectivePayload = <String, dynamic>{
+        'type': 'chat_message',
+        'room_id': '$roomId',
+        'room_name': roomName,
+        'room_type': roomType,
+        ...payloadData,
+      };
+
       existing['room_name'] = roomName;
       existing['room_type'] = roomType;
       existing['messages'] = msgList;
+      existing['payload'] = effectivePayload;
       inbox[key] = existing;
       await prefs.setString(_inboxPrefsKey, jsonEncode(inbox));
 
@@ -266,7 +312,7 @@ class PakarNotificationService {
         title: roomName,
         body: '$senderName: $body',
         notificationDetails: roomNotifDetails,
-        payload: jsonEncode(payloadData),
+        payload: jsonEncode(effectivePayload),
       );
 
       await _updateGroupSummary(inbox);
@@ -276,6 +322,7 @@ class PakarNotificationService {
   Future<void> _updateGroupSummary(Map<String, dynamic> inbox) async {
     var totalMsgs = 0;
     final summaryLines = <String>[];
+    Map<String, dynamic>? singleRoomPayload;
     for (final entry in inbox.values) {
       if (entry is! Map<String, dynamic>) continue;
       final rName = (entry['room_name'] ?? 'PAKAR').toString();
@@ -286,6 +333,11 @@ class PakarNotificationService {
       totalMsgs += msgs.length;
       final last = msgs.last;
       summaryLines.add('$rName • ${last['sender']}: ${last['body']}');
+      if (entry['payload'] is Map<String, dynamic>) {
+        singleRoomPayload = Map<String, dynamic>.from(
+          entry['payload'] as Map<String, dynamic>,
+        );
+      }
     }
 
     if (totalMsgs == 0) {
@@ -318,11 +370,17 @@ class PakarNotificationService {
       ),
     );
 
+    // If notifications come from a single room, tapping the summary opens that room directly.
+    final summaryPayload = chatCount == 1 && singleRoomPayload != null
+        ? jsonEncode(singleRoomPayload)
+        : jsonEncode({'type': 'chat_summary'});
+
     await _local.show(
       id: summaryNotificationId,
       title: 'PAKAR',
       body: summaryText,
       notificationDetails: summaryDetails,
+      payload: summaryPayload,
     );
   }
 

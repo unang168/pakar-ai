@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pakar_ai/core/models/pakar_models.dart';
+import 'package:pakar_ai/core/notifications/notification_service.dart';
 import 'package:pakar_ai/core/storage/app_settings_store.dart';
 import 'package:pakar_ai/features/rich_content/rich_content_parser.dart';
 import 'package:pakar_ai/features/rich_content/rich_message_view.dart';
@@ -238,6 +239,32 @@ implementasi untuk MIS dan OPS
       expect(room.lastSenderName, 'Pak Yosep');
       expect(room.pendingRequest?.requestedHours, 24);
       expect(room.copyWith(unreadCount: 0).unreadCount, 0);
+    });
+
+    test('PakarNotificationService buffers cold-start tap until HomeShell attaches', () {
+      final svc = PakarNotificationService();
+      Map<String, dynamic>? received;
+
+      // Simulate cold-start tap arriving before HomeShell registers handler
+      svc.dispatchNotificationTap({
+        'type': 'chat_message',
+        'room_id': '42',
+        'room_type': 'department_group',
+      });
+      expect(received, isNull);
+
+      // HomeShell mounts and attaches handler -> buffered tap fires immediately
+      svc.setOnNotificationTap((data) => received = data);
+      expect(received, isNotNull);
+      expect(received!['room_id'], '42');
+
+      // Warm-start tap fires immediately as well
+      svc.dispatchNotificationTap({
+        'type': 'hermes_cron',
+        'room_id': '99',
+        'room_type': 'private_ai',
+      });
+      expect(received!['room_id'], '99');
     });
   });
 

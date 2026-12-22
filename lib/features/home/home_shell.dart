@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/pakar_models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/pakar_theme.dart';
+import '../chat/chat_room_screen.dart';
 import '../chat/group_list_screen.dart';
 import '../chat/private_list_screen.dart';
 import '../workspace/workspace_screen.dart';
@@ -23,14 +25,18 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Timer? _bgRefreshTimer;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
+  bool _openingNotificationRoom = false;
+
   @override
   void initState() {
     super.initState();
     Future.microtask(() async {
       await ref.read(roomsProvider.notifier).refresh();
       await ref.read(authProvider.notifier).refreshProfile();
-      ref.read(notificationServiceProvider).onNotificationTap =
-          _handleNotificationTap;
+      if (!mounted) return;
+      ref
+          .read(notificationServiceProvider)
+          .setOnNotificationTap(_handleNotificationTap);
     });
     _bgRefreshTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       ref.read(roomsProvider.notifier).refresh(silent: true);
@@ -40,12 +46,102 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   void dispose() {
+    ref.read(notificationServiceProvider).setOnNotificationTap(null);
     _bgRefreshTimer?.cancel();
     super.dispose();
   }
 
-  void _handleNotificationTap(Map<String, dynamic> data) {
+  PakarRoom? _findRoomInMemory(int roomId) {
+    final rooms = ref.read(roomsProvider);
+    for (final list in [rooms.groupRooms, rooms.privateRooms, rooms.auditRooms]) {
+      for (final r in list) {
+        if (r.id == roomId) return r;
+      }
+    }
+    return null;
+  }
+
+  Future<PakarRoom?> _resolveRoomById(int roomId) async {
+    final cached = _findRoomInMemory(roomId);
+    if (cached != null) return cached;
+
+    await ref.read(roomsProvider.notifier).refresh(silent: true);
+    final refreshed = _findRoomInMemory(roomId);
+    if (refreshed != null) return refreshed;
+
+    try {
+      final res =
+          await ref.read(apiClientProvider).fetchMessages(roomId, limit: 1);
+      return res.room;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _handleNotificationTap(Map<String, dynamic> data) async {
+    if (!mounted) return;
     final type = (data['type'] ?? '').toString();
+    final roomId = int.tryParse((data['room_id'] ?? '').toString());
+    final roomType = (data['room_type'] ?? '').toString();
+
+    ref.read(authProvider.notifier).refreshProfile();
+
+    if (type == 'approval_registration') {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      setState(() {
+        _tabIndex = 2;
+        _approvalsRefreshTick++;
+      });
+      return;
+    }
+
+    // Open the exact chat room directly whenever notification carries a room_id
+    if (roomId != null) {
+      if (type.startsWith('approval_')) {
+        setState(() {
+          _tabIndex = 2;
+          _approvalsRefreshTick++;
+        });
+      } else {
+        setState(() {
+          _tabIndex =
+              (roomType == 'private_ai' || type.startsWith('private_')) ? 1 : 0;
+        });
+      }
+
+      if (ref.read(notificationServiceProvider).activeRoomId == roomId) {
+        return;
+      }
+      if (_openingNotificationRoom) return;
+      _openingNotificationRoom = true;
+      try {
+        final targetRoom = await _resolveRoomById(roomId);
+        if (!mounted) return;
+        if (targetRoom != null) {
+          Navigator.of(context).popUntil((r) => r.isFirst);
+          unawaited(
+            Navigator.of(context)
+                .push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ChatRoomScreen(initialRoom: targetRoom),
+                  ),
+                )
+                .then((_) {
+                  if (mounted) {
+                    ref.read(roomsProvider.notifier).refresh(silent: true);
+                    ref.read(authProvider.notifier).refreshProfile();
+                  }
+                }),
+          );
+          return;
+        }
+      } finally {
+        _openingNotificationRoom = false;
+      }
+    }
+
+    // Fallback (e.g. multi-chat summary header with no single room_id)
+    Navigator.of(context).popUntil((r) => r.isFirst);
     if (type.startsWith('approval_')) {
       setState(() {
         _tabIndex = 2;
@@ -54,10 +150,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     } else if (type.startsWith('private_')) {
       setState(() => _tabIndex = 1);
     } else if (type == 'chat_message' || type == 'hermes_cron') {
-      setState(() => _tabIndex = data['room_type'] == 'private_ai' ? 1 : 0);
+      setState(() => _tabIndex = roomType == 'private_ai' ? 1 : 0);
     }
     ref.read(roomsProvider.notifier).refresh(silent: true);
-    ref.read(authProvider.notifier).refreshProfile();
   }
 
   @override
